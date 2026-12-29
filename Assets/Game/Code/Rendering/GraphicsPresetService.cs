@@ -18,9 +18,12 @@ namespace F1Game.Rendering
         // 3-5 -> URP-High (ProjectSettings/QualitySettings.asset).
         static readonly int[] GameQualityToUnityLevel = { 1, 2, 3, 5 };
 
+        public static int Tier { get; private set; } = 2;
+
         public static void Apply(int gameQuality)
         {
             int clamped = Mathf.Clamp(gameQuality, 0, GameQualityToUnityLevel.Length - 1);
+            Tier = clamped;
             int unityLevel = Mathf.Clamp(GameQualityToUnityLevel[clamped], 0, QualitySettings.names.Length - 1);
 
             if (QualitySettings.GetQualityLevel() != unityLevel)

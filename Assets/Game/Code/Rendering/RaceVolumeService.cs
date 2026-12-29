@@ -21,6 +21,7 @@ namespace F1Game.Rendering
 
         static Volume volume;
         static Bloom bloom;
+        static WhiteBalance balance;
         static Tonemapping tonemapping;
         static ColorAdjustments colorAdjustments;
         static Vignette vignette;
@@ -85,6 +86,33 @@ namespace F1Game.Rendering
             ActiveMood = mood;
             EnsureVolume();
 
+            ApplyGrade(mood);
+            RenderSettings.fog = mood.fogEnabled;
+            if (mood.fogEnabled)
+            {
+                RenderSettings.fogMode = FogMode.ExponentialSquared;
+                RenderSettings.fogColor = mood.fogColor;
+                // Scenery-visibility clamp (same as LightingMoodApplier): the
+                // old 0.004-class densities fogged out everything past ~500m.
+                RenderSettings.fogDensity = Mathf.Min(mood.fogDensity, 0.0007f);
+            }
+        }
+
+        // Change the camera grade independently of the circuit-specific fog.
+        public static void SetWeatherGrade(bool night, bool twilight, bool rain, bool cloudy)
+        {
+            string key = night ? "Mood_Night" : rain ? "Mood_Rain" : cloudy ? "Mood_Overcast" :
+                twilight ? "Mood_GoldenHour" : "Mood_Clear";
+            var mood = Resources.Load<LightingMoodProfile>(MoodResourceFolder + key);
+            if (!mood) return;
+            EnsureVolume();
+            ActiveMood = mood;
+            ApplyGrade(mood);
+        }
+
+        static void ApplyGrade(LightingMoodProfile mood)
+        {
+            balance.temperature.Override(mood.temperature);
             colorAdjustments.postExposure.Override(mood.postExposureEv);
             colorAdjustments.saturation.Override(mood.saturation);
             colorAdjustments.contrast.Override(mood.contrast);
@@ -95,16 +123,6 @@ namespace F1Game.Rendering
 
             vignette.active = userVignetteEnabled;
             vignette.intensity.Override(userVignetteEnabled ? mood.vignetteIntensity : 0f);
-
-            RenderSettings.fog = mood.fogEnabled;
-            if (mood.fogEnabled)
-            {
-                RenderSettings.fogMode = FogMode.ExponentialSquared;
-                RenderSettings.fogColor = mood.fogColor;
-                // Scenery-visibility clamp (same as LightingMoodApplier): the
-                // old 0.004-class densities fogged out everything past ~500m.
-                RenderSettings.fogDensity = Mathf.Min(mood.fogDensity, 0.0007f);
-            }
         }
 
         /// <summary>Creates the persistent global volume on first use.</summary>
@@ -129,6 +147,7 @@ namespace F1Game.Rendering
             tonemapping = profile.Add<Tonemapping>(true);
             tonemapping.mode.Override(TonemappingMode.ACES);
 
+            balance = profile.Add<WhiteBalance>(true);
             colorAdjustments = profile.Add<ColorAdjustments>(true);
             bloom = profile.Add<Bloom>(true);
             bloom.scatter.Override(0.6f);

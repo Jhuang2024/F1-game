@@ -13,11 +13,12 @@ MonoBehaviour:
   m_Name: Mood_Clear
   m_EditorClassIdentifier:
   postExposureEv: 0.07
-  saturation: 12
+  temperature: 1
+  saturation: 4
   contrast: 6
-  bloomIntensity: 0.85
-  bloomThreshold: 1.05
-  vignetteIntensity: 0.32
+  bloomIntensity: 0.37
+  bloomThreshold: 1.1
+  vignetteIntensity: 0.16
   fogEnabled: 0
   fogColor: {r: 0.65, g: 0.7, b: 0.78, a: 1}
   fogDensity: 0.0035

@@ -593,6 +593,17 @@ namespace LocalFormulaRacing
             }
         }
 
+        float waterFilm;
+        public void ApplyWaterFilm(float wetness)
+        {
+            waterFilm = Mathf.Clamp01(wetness);
+            if (roadMaterial == null) return;
+            F1Game.Rendering.ShaderCompat.SetSmoothness(roadMaterial, Mathf.Lerp(.38f, .96f, waterFilm));
+            if (roadMaterial.HasProperty("_BumpScale"))
+                roadMaterial.SetFloat("_BumpScale", Mathf.Lerp(2.5f, .65f, waterFilm));
+            ApplyRubberEvolutionVisual(RubberLevel);
+        }
+
         public void ApplyRubberEvolutionVisual(float rubberLevel)
         {
             if (roadMaterial == null)
@@ -602,7 +613,9 @@ namespace LocalFormulaRacing
 
             float clamped = Mathf.Clamp01(rubberLevel);
             Color darker = new Color(roadBaseColor.r * 0.7f, roadBaseColor.g * 0.7f, roadBaseColor.b * 0.7f, roadBaseColor.a);
-            roadMaterial.color = Color.Lerp(roadBaseColor, darker, clamped);
+            Color tint = Color.Lerp(roadBaseColor, darker, clamped) * Mathf.Lerp(1f, .72f, waterFilm);
+            tint.a = roadBaseColor.a;
+            roadMaterial.color = tint;
         }
 
         // state ordinals match RaceManager.RaceControlState: 0=Green, 1=YellowSector,
@@ -5398,8 +5411,8 @@ namespace LocalFormulaRacing
             const float RoadMeshStepMeters = 3f;
             int count = Mathf.Max(Runtime.centerLine.Count, Mathf.CeilToInt(Runtime.length / RoadMeshStepMeters));
             float step = Runtime.length / count;
-            Vector3[] vertices = new Vector3[count * 2];
-            Vector2[] uvs = new Vector2[count * 2];
+            Vector3[] vertices = new Vector3[(count + 1) * 2];
+            Vector2[] uvs = new Vector2[(count + 1) * 2];
             int[] triangles = new int[count * 6];
 
             for (int i = 0; i < count; i++)
@@ -5416,11 +5429,12 @@ namespace LocalFormulaRacing
                 float localHalfWidth = Runtime.HalfWidthAt(distance);
                 vertices[i * 2] = point - right * localHalfWidth + Vector3.up * 0.015f;
                 vertices[i * 2 + 1] = point + right * localHalfWidth + Vector3.up * 0.015f;
-                float v = distance / 12f; // Tiled UV for asphalt detail
-                uvs[i * 2] = new Vector2(0f, v);
-                uvs[i * 2 + 1] = new Vector2(localHalfWidth * 0.5f, v);
+                // Keep the texture anchored to the centre as the track widens.
+                float v = i * (Mathf.Round(Runtime.length / 4f) / count);
+                uvs[i * 2] = new Vector2(-localHalfWidth / 4f, v);
+                uvs[i * 2 + 1] = new Vector2(localHalfWidth / 4f, v);
 
-                int next = (i + 1) % count;
+                int next = i + 1;
                 int tri = i * 6;
                 triangles[tri] = i * 2;
                 triangles[tri + 1] = next * 2;
@@ -5430,10 +5444,23 @@ namespace LocalFormulaRacing
                 triangles[tri + 5] = next * 2 + 1;
             }
 
+            // Duplicate only the UV seam at identical positions. Prevent the
+            // last 3 m of asphalt from sampling the entire lap backwards.
+            int seam = count * 2;
+            for (int side = 0; side < 2; side++)
+            {
+                vertices[seam + side] = vertices[side];
+                uvs[seam + side] = new Vector2(uvs[side].x, Mathf.Round(Runtime.length / 4f));
+            }
             mesh.vertices = vertices;
             mesh.uv = uvs;
             mesh.triangles = triangles;
             mesh.RecalculateNormals();
+            var normals = mesh.normals;
+            for (int side = 0; side < 2; side++)
+                normals[side] = normals[seam + side] = (normals[side] + normals[seam + side]).normalized;
+            mesh.normals = normals;
+            mesh.RecalculateTangents();
             mesh.RecalculateBounds();
 
             GameObject road = new GameObject("Procedural road");

@@ -104,7 +104,7 @@ namespace F1Game.Art
         static Material MBlue => Solid("blue", new Color(0.1f, 0.22f, 0.5f), 0f, 0.4f);
         static Material MDark => Solid("dark", new Color(0.16f, 0.17f, 0.2f), 0f, 0.4f);
         static Material MTan => Solid("tan", new Color(0.5f, 0.42f, 0.3f), 0f, 0.5f);
-        static Material MEmis => Solid("emis", new Color(0.9f, 0.9f, 0.9f), 0f, 0.5f, new Color(1.2f, 1.2f, 1.1f));
+        static Material MEmis => Solid("emis", new Color(0.9f, 0.9f, 0.9f), 0f, 0.5f, new Color(4.7f, 5.0f, 5.3f));
 
         static GameObject Box(Transform parent, Vector3 center, Vector3 size, Material mat)
         {
@@ -136,7 +136,19 @@ namespace F1Game.Art
                     Box(p, new(0, 0.45f, 0), new(3f, 0.9f, 0.35f), MConcrete);
                     break;
                 case Armco:
-                    Box(p, new(0, 0.6f, 0), new(4f, 0.28f, 0.06f), MSteel);
+                    var rail = Resources.Load<GameObject>("RaceRail");
+                    var beam = rail ? rail.GetComponentInChildren<MeshFilter>(true) : null;
+                    if (beam && beam.sharedMesh && beam.sharedMesh.bounds.size.x > 5.9f &&
+                        beam.sharedMesh.bounds.size.x < 6.2f)
+                    {
+                        var part = new GameObject("Galvanised W-beam");
+                        part.transform.SetParent(p, false);
+                        part.AddComponent<MeshFilter>().sharedMesh = beam.sharedMesh;
+                        part.AddComponent<MeshRenderer>().sharedMaterial =
+                            RuntimeMaterialFactory.GetSurface(RuntimeArtLibrary.SurfMetalGalv, 1f);
+                        break;
+                    }
+                    Box(p, new(0, 0.6f, 0), new(6f, 0.28f, 0.06f), MSteel);
                     Box(p, new(-1.6f, 0.3f, 0), new(0.1f, 0.6f, 0.1f), MSteel);
                     Box(p, new(1.6f, 0.3f, 0), new(0.1f, 0.6f, 0.1f), MSteel);
                     break;
@@ -150,7 +162,31 @@ namespace F1Game.Art
                 case CatchFence:
                     Box(p, new(-2.4f, 1.5f, 0), new(0.1f, 3f, 0.1f), MGalv);
                     Box(p, new(2.4f, 1.5f, 0), new(0.1f, 3f, 0.1f), MGalv);
-                    Box(p, new(0, 1.55f, 0), new(5f, 2.9f, 0.03f), MDark);
+                    // Preserve sightlines through the fence at cockpit height.
+                    var panel = new GameObject("Wire panel").transform;
+                    panel.SetParent(p, false);
+                    for (int strand = 0; strand < 7; strand++)
+                        Box(panel, new(0, .35f + strand * .44f, 0), new(4.8f, .016f, .016f), MDark);
+                    for (int wire = -4; wire <= 4; wire++)
+                        Box(panel, new(wire * .48f, 1.55f, 0), new(.014f, 2.9f, .014f), MDark);
+                    // Collapse the wire grid into a single reusable mesh.
+                    if (Cube.isReadable)
+                    {
+                        var parts = new CombineInstance[panel.childCount];
+                        for (int i = 0; i < parts.Length; i++)
+                        {
+                            var wirePart = panel.GetChild(i);
+                            parts[i].mesh = Cube;
+                            parts[i].transform = Matrix4x4.TRS(wirePart.localPosition, wirePart.localRotation, wirePart.localScale);
+                        }
+                        var lattice = new Mesh { name = "Catch fence grid" };
+                        lattice.CombineMeshes(parts);
+                        Object.DestroyImmediate(panel.gameObject);
+                        var grid = new GameObject("Grid");
+                        grid.transform.SetParent(p, false);
+                        grid.AddComponent<MeshFilter>().sharedMesh = lattice;
+                        grid.AddComponent<MeshRenderer>().sharedMaterial = MDark;
+                    }
                     break;
                 case KerbPainted:
                     for (int i = 0; i < 8; i++)

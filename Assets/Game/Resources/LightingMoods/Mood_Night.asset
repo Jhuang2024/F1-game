@@ -13,11 +13,12 @@ MonoBehaviour:
   m_Name: Mood_Night
   m_EditorClassIdentifier:
   postExposureEv: 0.32
-  saturation: 8
+  temperature: -5
+  saturation: 2
   contrast: 6
-  bloomIntensity: 1.35
-  bloomThreshold: 0.8
-  vignetteIntensity: 0.4
+  bloomIntensity: 0.66
+  bloomThreshold: 0.94
+  vignetteIntensity: 0.22
   fogEnabled: 1
   fogColor: {r: 0.05, g: 0.06, b: 0.09, a: 1}
   fogDensity: 0.0022

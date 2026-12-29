@@ -31,7 +31,8 @@ namespace F1Game.Rendering
                 return;
             }
 
-            data.renderPostProcessing = true;
+            RaceOptics.View = camera;
+            data.renderPostProcessing = GraphicsPresetService.Tier > 0;
             data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
             // High SMAA: the runtime world is built from many small primitives
             // whose silhouette edges are exactly what SMAA cleans up; the

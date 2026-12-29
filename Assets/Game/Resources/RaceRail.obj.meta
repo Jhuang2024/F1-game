@@ -1,0 +1,24 @@
+fileFormatVersion: 2
+guid: 64d8c35331f34a9384ce5843717cad5d
+ModelImporter:
+  serializedVersion: 22200
+  internalIDToNameTable: []
+  externalObjects: {}
+  materials:
+    materialImportMode: 0
+  meshes:
+    globalScale: 1
+    useFileScale: 0
+    addColliders: 0
+    meshCompression: 0
+    importVisibility: 0
+    importCameras: 0
+    importLights: 0
+  tangentSpace:
+    normalImportMode: 0
+    tangentImportMode: 3
+  importAnimation: 0
+  animationType: 0
+  userData:
+  assetBundleName:
+  assetBundleVariant:

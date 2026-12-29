@@ -31,6 +31,14 @@ namespace F1Game.Art
         string trackId;
         bool nightSession;
 
+        Material asphalt;
+        TrackInstances instances;
+
+        void OnDestroy()
+        {
+            if (asphalt) Destroy(asphalt);
+        }
+
         int barriers, kerbs, fences, structures, props;
 
         public static void Activate(Transform trackRoot, TrackRuntime runtime,
@@ -59,7 +67,17 @@ namespace F1Game.Art
 
         void Build()
         {
-            RuntimeMaterialFactory.ApplyRoadSurface(transform.parent, wet: false);
+            if (runtime != null && runtime.roadCollider != null)
+            {
+                var road = runtime.roadCollider.GetComponent<MeshRenderer>();
+                asphalt = RuntimeMaterialFactory.CreateRoad();
+                if (road && asphalt)
+                {
+                    road.sharedMaterial = asphalt;
+                    runtime.AssignRoadMaterial(asphalt);
+                }
+            }
+            instances = gameObject.AddComponent<TrackInstances>();
             ApplyLightingNudge();
 
             if (runtime == null || runtime.centerLine == null || runtime.centerLine.Count < 8 || runtime.length < 200f)
@@ -93,6 +111,8 @@ namespace F1Game.Art
 
             GameObject cornerBarrier = ProceduralKit.GetTemplate(BarrierProc(p.primaryBarrier));
             GameObject straightBarrier = ProceduralKit.GetTemplate(BarrierProc(p.secondaryBarrier));
+            GameObject concrete = ProceduralKit.GetTemplate(ProceduralKit.Concrete);
+            GameObject tecpro = ProceduralKit.GetTemplate(ProceduralKit.Tecpro);
             GameObject tyre = p.tyreStacks ? ProceduralKit.GetTemplate(ProceduralKit.TyreWall) : null;
             GameObject fence = ProceduralKit.GetTemplate(ProceduralKit.CatchFence);
             GameObject kerb = ProceduralKit.GetTemplate(ProceduralKit.KerbPainted);
@@ -102,7 +122,7 @@ namespace F1Game.Art
             GameObject stand = p.grandstands ? ProceduralKit.GetTemplate(ProceduralKit.Grandstand) : null;
             GameObject gantry = ProceduralKit.GetTemplate(ProceduralKit.StartGantry);
             GameObject marshal = ProceduralKit.GetTemplate(ProceduralKit.MarshalPost);
-            GameObject light = p.lightTowers ? ProceduralKit.GetTemplate(ProceduralKit.LightTower) : null;
+            GameObject light = (p.lightTowers || nightSession) ? ProceduralKit.GetTemplate(ProceduralKit.LightTower) : null;
             GameObject garage = ProceduralKit.GetTemplate(ProceduralKit.Garage);
             GameObject[] clutter =
             {
@@ -116,7 +136,7 @@ namespace F1Game.Art
             float pitSide = Mathf.Sign(runtime.PitLaneLateral == 0f ? 1f : runtime.PitLaneLateral);
             float pitStartN = Mathf.Clamp01(runtime.PitEntryRampStartNormalized - 0.03f);
 
-            // --- barriers + tyre stacks + catch fencing along both edges ---
+            // --- barriers and tyre stacks along both edges ---
             for (float d = 0f; d < len; d += 6f)
             {
                 runtime.SampleAtDistance(d, out Vector3 point, out Vector3 fwd, out Vector3 right);
@@ -132,21 +152,31 @@ namespace F1Game.Art
                     Vector3 outward = right * s;
                     Vector3 pos = point + outward * (hw + p.barrierMargin);
                     GameObject b = (straight && p.concreteOnStraights) ? straightBarrier : cornerBarrier;
-                    if (Spawn(b, pos, rot, barrierRoot)) barriers++;
+                    // Cover the same six-metre interval with the shorter
+                    // concrete and energy-absorbing modules.
+                    int sections = b == concrete ? 2 : b == tecpro ? 6 : 1;
+                    for (int j = 0; j < sections; j++)
+                    {
+                        float shift = ((j + .5f) / sections - .5f) * 6f;
+                        if (Spawn(b, pos + fwd * shift, rot, barrierRoot)) barriers++;
+                    }
 
                     bool inside = (curv > 0f && s < 0) || (curv < 0f && s > 0);
                     if (tyre != null && Mathf.Abs(curv) > 0.02f && inside && ((int)(d / 6f) % 2 == 0))
                         if (Spawn(tyre, pos + outward * 0.6f, rot, barrierRoot)) barriers++;
                 }
+            }
 
-                if (((int)d % 24 == 0))
+            // Pitch matches the 4.8 m panel width.
+            float fenceStep = SystemInfo.supportsInstancing ? 4.8f : 24f;
+            for (float d = 0f; d < len; d += fenceStep)
+            {
+                runtime.SampleAtDistance(d, out Vector3 point, out Vector3 fwd, out Vector3 right);
+                for (int side = -1; side <= 1; side += 2)
                 {
-                    for (int s = -1; s <= 1; s += 2)
-                    {
-                        if (Mathf.Sign(s) == pitSide && (n >= pitStartN || n <= 0.05f)) continue;
-                        Vector3 pos = point + right * s * (hw + p.barrierMargin + 1.2f);
-                        if (Spawn(fence, pos, rot, fenceRoot)) fences++;
-                    }
+                    if (Mathf.Sign(side) == pitSide && (d / len >= pitStartN || d / len <= .05f)) continue;
+                    Vector3 pos = point + right * side * (runtime.HalfWidthAt(d) + p.barrierMargin + 1.2f);
+                    if (Spawn(fence, pos, OrientAlong(fwd), fenceRoot)) fences++;
                 }
             }
 
@@ -268,45 +298,6 @@ namespace F1Game.Art
                     if (Spawn(clutter[rng.Next(clutter.Length)], pos, Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f), propRoot)) props++;
                 }
             }
-
-            DiagnoseVisibility(barrierRoot);
-        }
-
-        /// <summary>
-        /// One-shot visibility diagnostic: compares a spawned barrier to the visible
-        /// road so we can tell position bugs from render-state bugs. Remove once art
-        /// is confirmed on-screen.
-        /// </summary>
-        void DiagnoseVisibility(Transform barrierRoot)
-        {
-            try
-            {
-                Debug.Log($"[RuntimeArt][diag] artRoot activeInHierarchy={gameObject.activeInHierarchy} " +
-                          $"worldPos={transform.position} scale={transform.lossyScale} barrierChildren={barrierRoot.childCount}");
-
-                MeshRenderer road = null;
-                foreach (var r in transform.parent.GetComponentsInChildren<MeshRenderer>(true))
-                    if (r.gameObject.name.StartsWith("Procedural road")) { road = r; break; }
-                if (road != null)
-                    Debug.Log($"[RuntimeArt][diag] ROAD boundsCenter={road.bounds.center} boundsSize={road.bounds.size} " +
-                              $"shader={(road.sharedMaterial != null ? road.sharedMaterial.shader.name : "null")}");
-
-                if (barrierRoot.childCount > 0)
-                {
-                    Transform b0 = barrierRoot.GetChild(0);
-                    var mr = b0.GetComponentInChildren<MeshRenderer>(true);
-                    var mf = b0.GetComponentInChildren<MeshFilter>(true);
-                    Debug.Log($"[RuntimeArt][diag] BARRIER0 name={b0.name} activeInHierarchy={b0.gameObject.activeInHierarchy} " +
-                              $"worldPos={b0.position} lossyScale={b0.lossyScale} layer={b0.gameObject.layer} " +
-                              $"hasRenderer={(mr != null)} rendererEnabled={(mr != null && mr.enabled)} " +
-                              $"mesh={(mf != null && mf.sharedMesh != null ? mf.sharedMesh.name : "null")} " +
-                              $"meshVerts={(mf != null && mf.sharedMesh != null ? mf.sharedMesh.vertexCount : 0)} " +
-                              $"shader={(mr != null && mr.sharedMaterial != null ? mr.sharedMaterial.shader.name : "null")} " +
-                              $"boundsCenter={(mr != null ? mr.bounds.center.ToString() : "n/a")} " +
-                              $"boundsSize={(mr != null ? mr.bounds.size.ToString() : "n/a")}");
-                }
-            }
-            catch (Exception e) { Debug.LogWarning("[RuntimeArt][diag] " + e.Message); }
         }
 
         // ---------------------------------------------------------------- helpers
@@ -352,7 +343,7 @@ namespace F1Game.Art
         {
             Vector3 z = Vector3.Cross(forward, Vector3.up);
             if (z.sqrMagnitude < 1e-5f) z = Vector3.forward;
-            return Quaternion.LookRotation(z.normalized, Vector3.up);
+            return Quaternion.LookRotation(z.normalized, Vector3.Cross(z, forward).normalized);
         }
 
         static Quaternion Facing(Vector3 outward)
@@ -369,9 +360,10 @@ namespace F1Game.Art
             return t;
         }
 
-        static bool Spawn(GameObject template, Vector3 pos, Quaternion rot, Transform parent)
+        bool Spawn(GameObject template, Vector3 pos, Quaternion rot, Transform parent)
         {
             if (template == null) return false;
+            if (instances.Add(template, pos, rot)) return true;
             GameObject clone = Instantiate(template, pos, rot, parent);
             clone.SetActive(true);
             return true;

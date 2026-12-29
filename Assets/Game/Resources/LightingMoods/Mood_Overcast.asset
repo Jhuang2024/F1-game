@@ -13,11 +13,12 @@ MonoBehaviour:
   m_Name: Mood_Overcast
   m_EditorClassIdentifier:
   postExposureEv: -0.05
-  saturation: 0
+  temperature: -2
+  saturation: -2
   contrast: 3
-  bloomIntensity: 0.6
+  bloomIntensity: 0.3
   bloomThreshold: 1.1
-  vignetteIntensity: 0.3
+  vignetteIntensity: 0.16
   fogEnabled: 1
   fogColor: {r: 0.66, g: 0.69, b: 0.73, a: 1}
   fogDensity: 0.0028

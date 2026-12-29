@@ -13,11 +13,12 @@ MonoBehaviour:
   m_Name: Mood_Rain
   m_EditorClassIdentifier:
   postExposureEv: 0.0
-  saturation: 2
+  temperature: -6
+  saturation: -5
   contrast: 3
-  bloomIntensity: 0.85
-  bloomThreshold: 1.05
-  vignetteIntensity: 0.32
+  bloomIntensity: 0.46
+  bloomThreshold: 1
+  vignetteIntensity: 0.19
   fogEnabled: 1
   fogColor: {r: 0.58, g: 0.62, b: 0.68, a: 1}
   fogDensity: 0.006

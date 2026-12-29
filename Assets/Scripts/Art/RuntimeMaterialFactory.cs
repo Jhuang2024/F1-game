@@ -41,7 +41,18 @@ namespace F1Game.Art
                 return null;
             }
             tex.wrapMode = TextureWrapMode.Repeat;
-            tex.anisoLevel = 4;
+            tex.anisoLevel = 8;
+            tex.filterMode = FilterMode.Trilinear;
+            if (path.EndsWith("asphalt_worn_MaskMap.png"))
+            {
+                // Lit multiplies mask alpha by _Smoothness. Normalize the authored
+                // 93..124 range once so the same variation can reach wet gloss.
+                var pixels = tex.GetPixels32();
+                for (int i = 0; i < pixels.Length; i++)
+                    pixels[i].a = (byte)Mathf.Min(255, pixels[i].a + 131);
+                tex.SetPixels32(pixels);
+                tex.Apply(true, true);
+            }
             textureCache[key] = tex;
             return tex;
         }
@@ -75,7 +86,7 @@ namespace F1Game.Art
                 mat.EnableKeyword("_OCCLUSIONMAP");
                 mat.SetFloat("_Metallic", 1f);
             }
-            mat.SetFloat("_Smoothness", wet ? 0.8f : 0.35f);
+            mat.SetFloat("_Smoothness", wet ? 0.96f : (surface == RuntimeArtLibrary.SurfMetalGalv ? 1f : 0.38f));
             mat.SetTextureScale("_BaseMap", new Vector2(tiling, tiling));
             mat.enableInstancing = true;
 
@@ -83,25 +94,13 @@ namespace F1Game.Art
             return mat;
         }
 
-        /// <summary>
-        /// Swap the visible road mesh material to the runtime asphalt. Visual only —
-        /// the MeshCollider, spline and geometry are untouched.
-        /// </summary>
-        public static bool ApplyRoadSurface(Transform trackRoot, bool wet)
+        // A session owns its tint and wetness. Texture data stays shared.
+        public static Material CreateRoad()
         {
-            if (trackRoot == null) return false;
-            Material asphalt = GetSurface(RuntimeArtLibrary.SurfAsphaltWorn, tiling: 8f, wet: wet);
-            if (asphalt == null) return false;
-            int applied = 0;
-            foreach (MeshRenderer r in trackRoot.GetComponentsInChildren<MeshRenderer>(true))
-            {
-                if (r.gameObject.name.StartsWith("Procedural road"))
-                {
-                    r.sharedMaterial = asphalt;
-                    applied++;
-                }
-            }
-            return applied > 0;
+            if (Lit == null) return null;
+            var source = GetSurface(RuntimeArtLibrary.SurfAsphaltWorn, 1f);
+            if (source.GetTexture("_BaseMap") == null) return null;
+            return new Material(source) { name = "Race asphalt" };
         }
     }
 }

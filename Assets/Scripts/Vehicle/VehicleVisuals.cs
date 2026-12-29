@@ -843,7 +843,7 @@ namespace LocalFormulaRacing
                 startupSequenceTimer -= Time.deltaTime;
                 float elapsed = StartupSequenceDuration - startupSequenceTimer;
                 bool blinkOn = elapsed < StartupSequenceDuration - 0.25f && Mathf.FloorToInt(elapsed / 0.16f) % 2 == 0;
-                brakeLightMaterial.SetColor("_EmissionColor", GlowColor * (blinkOn ? 1.4f : 0f));
+                brakeLightMaterial.SetColor("_EmissionColor", GlowColor * (blinkOn ? 4.5f : 0f));
                 if (startupSequenceTimer <= 0f)
                 {
                     startupSequenceActive = false;
@@ -890,7 +890,7 @@ namespace LocalFormulaRacing
             }
 
             float visibilityBoost = dimAtmosphere ? 1.35f : 1f;
-            brakeLightMaterial.SetColor("_EmissionColor", GlowColor * Mathf.Clamp01(intensity) * 1.6f * visibilityBoost);
+            brakeLightMaterial.SetColor("_EmissionColor", GlowColor * Mathf.Clamp01(intensity) * 5.5f * visibilityBoost);
         }
 
         // Cheap night/twilight heuristic: RaceManager.CreateLighting sets the
@@ -2496,6 +2496,21 @@ namespace LocalFormulaRacing
             ParticleSystem.MainModule sparkMain = sparks.main;
             sparkMain.gravityModifier = 1.3f;
             sparkMain.maxParticles = 256;
+            var sparkSize = sparks.sizeOverLifetime;
+            sparkSize.enabled = false;
+            var streaks = sparks.GetComponent<ParticleSystemRenderer>();
+            streaks.renderMode = ParticleSystemRenderMode.Stretch;
+            streaks.velocityScale = .038f;
+            streaks.lengthScale = 1.6f;
+            var sprayShape = spray.shape;
+            sprayShape.shapeType = ParticleSystemShapeType.Box;
+            sprayShape.scale = new Vector3(1.75f, .18f, .15f);
+            spray.transform.localRotation = Quaternion.Euler(-155f, 0f, 0f);
+            var mist = spray.noise;
+            mist.enabled = F1Game.Rendering.GraphicsPresetService.Tier >= 2;
+            mist.quality = ParticleSystemNoiseQuality.Low;
+            mist.strength = .48f;
+            mist.frequency = .72f;
 
             // Faint heat-haze puffs off the engine cover under hard acceleration.
             // Deliberately understated (small, sparse, quick to fade) - a fake
@@ -2515,6 +2530,13 @@ namespace LocalFormulaRacing
             damageMain.maxParticles = 384;
         }
 
+        static readonly AnimationCurve Expansion = AnimationCurve.EaseInOut(0, .42f, 1, 1.65f);
+        static readonly Gradient Fade = new Gradient
+        {
+            alphaKeys = new[] { new GradientAlphaKey(.8f, 0f), new GradientAlphaKey(.55f, .32f),
+                new GradientAlphaKey(0f, 1f) }
+        };
+
         ParticleSystem CreateEmitter(string emitterName, Vector3 localPosition, Color color, float lifetime, float size, float speed)
         {
             GameObject emitter = new GameObject(emitterName);
@@ -2523,8 +2545,15 @@ namespace LocalFormulaRacing
             emitter.transform.localRotation = Quaternion.Euler(-72f, 0f, 0f);
             ParticleSystem system = emitter.AddComponent<ParticleSystem>();
             ParticleSystem.MainModule main = system.main;
-            main.startLifetime = lifetime;
-            main.startSize = size;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(lifetime * .68f, lifetime);
+            main.startSize = new ParticleSystem.MinMaxCurve(size * .58f, size);
+            main.startRotation = new ParticleSystem.MinMaxCurve(-Mathf.PI, Mathf.PI);
+            var fade = system.colorOverLifetime;
+            fade.enabled = true;
+            fade.color = Fade;
+            var growth = system.sizeOverLifetime;
+            growth.enabled = true;
+            growth.size = new ParticleSystem.MinMaxCurve(1f, Expansion);
             main.startSpeed = speed;
             main.startColor = color;
             main.maxParticles = 512;

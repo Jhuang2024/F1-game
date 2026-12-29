@@ -13,11 +13,12 @@ MonoBehaviour:
   m_Name: Mood_GoldenHour
   m_EditorClassIdentifier:
   postExposureEv: 0.14
-  saturation: 12
+  temperature: 7
+  saturation: 6
   contrast: 6
-  bloomIntensity: 1.05
-  bloomThreshold: 1.05
-  vignetteIntensity: 0.32
+  bloomIntensity: 0.5
+  bloomThreshold: 1
+  vignetteIntensity: 0.18
   fogEnabled: 0
   fogColor: {r: 0.8, g: 0.66, b: 0.5, a: 1}
   fogDensity: 0.003

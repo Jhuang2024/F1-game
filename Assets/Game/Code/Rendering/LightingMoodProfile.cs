@@ -15,6 +15,7 @@ namespace F1Game.Rendering
         [Header("Colour grade")]
         [Tooltip("Post exposure in EV (0 = neutral).")]
         public float postExposureEv;
+        [Range(-100f, 100f)] public float temperature;
         [Range(-100f, 100f)] public float saturation = 12f;
         [Range(-100f, 100f)] public float contrast = 6f;
 

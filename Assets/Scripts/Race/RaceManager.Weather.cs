@@ -74,6 +74,19 @@ namespace LocalFormulaRacing
         // rain arrives the field gets a realistic, driveable crossover window
         // to reach the pits on slicks while the track wets up, instead of a
         // same-frame ice rink.
+        void UpdateRoadAppearance(float water, bool immediate)
+        {
+            Track.ApplyWaterFilm(water);
+            if (!optics) return;
+            float cover = Track.weather == WeatherState.HeavyRain ? .96f :
+                Track.weather == WeatherState.LightRain ? .82f :
+                Track.weather == WeatherState.Cloudy ? .65f : .29f;
+            optics.SetWeather(water, cover, immediate);
+            if (immediate)
+                F1Game.Rendering.RaceVolumeService.SetWeatherGrade(nightGrade, twilightGrade,
+                    cover > .7f, Track.weather == WeatherState.Cloudy);
+        }
+
         void UpdateTrackWetness()
         {
             if (Track == null)
@@ -93,6 +106,7 @@ namespace LocalFormulaRacing
             float rate = target > trackWetness01 ? 1f / 90f : 1f / 150f;
             trackWetness01 = Mathf.MoveTowards(trackWetness01, target, rate * Time.deltaTime);
             TyreState.TrackWetness01 = trackWetness01;
+            UpdateRoadAppearance(trackWetness01, false);
 
             // Lap length for the distance-normalized wear model (TyreState).
             // Kept fresh here (cheap, once per tick, same shared-static
@@ -172,6 +186,7 @@ namespace LocalFormulaRacing
 
             bool raining = next == WeatherState.LightRain || next == WeatherState.HeavyRain;
             SimpleAudioManager.SetRain(raining);
+            F1Game.Rendering.RaceVolumeService.SetWeatherGrade(nightGrade, twilightGrade, raining, !raining);
             RenderSettings.fogColor = raining ? new Color(0.28f, 0.34f, 0.36f) : RenderSettings.fogColor;
             RenderSettings.reflectionIntensity = raining ? 0.85f : 0.68f;
             PostEngineerMessage(raining

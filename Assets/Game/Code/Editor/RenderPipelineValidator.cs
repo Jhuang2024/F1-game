@@ -22,7 +22,7 @@ namespace F1Game.Editor
 
         static readonly string[] QualityAssetPaths =
         {
-            LowPath, LowPath, MediumPath, MediumPath, HighPath, HighPath
+            LowPath, LowPath, MediumPath, HighPath, HighPath, HighPath
         };
 
         static readonly string[] RequiredQualityNames =
@@ -56,6 +56,18 @@ namespace F1Game.Editor
             var medium = LoadOrCreatePipeline(MediumPath, "URP-Medium", renderer);
             var high = LoadOrCreatePipeline(HighPath, "URP-High", renderer);
 
+            var feature = renderer.rendererFeatures.Find(f => f is F1Game.Rendering.RaceLightingFeature)
+                as F1Game.Rendering.RaceLightingFeature;
+            if (!feature)
+            {
+                feature = ScriptableObject.CreateInstance<F1Game.Rendering.RaceLightingFeature>();
+                feature.name = "RaceLightingFeature";
+                AssetDatabase.AddObjectToAsset(feature, renderer);
+                renderer.rendererFeatures.Add(feature);
+            }
+            feature.lightingShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/RaceLighting.shader");
+            EditorUtility.SetDirty(feature);
+
             WireRenderer(low, renderer);
             WireRenderer(medium, renderer);
             WireRenderer(high, renderer);
@@ -63,7 +75,7 @@ namespace F1Game.Editor
             PlayerSettings.colorSpace = ColorSpace.Linear;
             GraphicsSettings.defaultRenderPipeline = high;
 
-            var pipelines = new RenderPipelineAsset[] { low, low, medium, medium, high, high };
+            var pipelines = new RenderPipelineAsset[] { low, low, medium, high, high, high };
             if (QualitySettings.names.Length != pipelines.Length)
                 Debug.LogError("[URP Validate] Expected six quality levels, but found " + QualitySettings.names.Length + ".");
 
@@ -121,7 +133,7 @@ namespace F1Game.Editor
                 problems++;
             }
 
-            var expected = new RenderPipelineAsset[] { low, low, medium, medium, high, high };
+            var expected = new RenderPipelineAsset[] { low, low, medium, high, high, high };
             if (QualitySettings.names.Length != expected.Length)
             {
                 Debug.LogError("[URP Validate] Expected six quality levels, but found " + QualitySettings.names.Length + ".");
@@ -163,6 +175,7 @@ namespace F1Game.Editor
             var high = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(HighPath);
 
             if (renderer == null || renderer.postProcessData == null ||
+                !renderer.rendererFeatures.Exists(f => f is F1Game.Rendering.RaceLightingFeature r && r.lightingShader) ||
                 !PipelineUsesRenderer(low, renderer) ||
                 !PipelineUsesRenderer(medium, renderer) ||
                 !PipelineUsesRenderer(high, renderer) ||

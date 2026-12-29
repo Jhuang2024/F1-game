@@ -13,12 +13,17 @@ namespace LocalFormulaRacing
     public partial class RaceManager
     {
         ReflectionProbe runtimeReflectionProbe;
+        F1Game.Rendering.RaceOptics optics;
+        bool nightGrade, twilightGrade;
 
         void CreateLighting()
         {
             string trackId = EventData == null || string.IsNullOrEmpty(EventData.trackId) ? "" : EventData.trackId;
             bool night = trackId.Contains("singapore") || trackId.Contains("las_vegas") || trackId.Contains("qatar");
             bool twilight = trackId.Contains("abu_dhabi");
+            nightGrade = night;
+            twilightGrade = twilight;
+            optics = raceWorld.AddComponent<F1Game.Rendering.RaceOptics>();
             bool desert = trackId.Contains("bahrain") || trackId.Contains("abu_dhabi") || trackId.Contains("qatar");
             bool coastal = trackId.Contains("jeddah") || trackId.Contains("miami") || trackId.Contains("zandvoort") || trackId.Contains("monaco") || trackId.Contains("baku");
             bool mountain = trackId.Contains("austria") || trackId.Contains("spa") || trackId.Contains("austin") || trackId.Contains("mexico");
@@ -94,7 +99,7 @@ namespace LocalFormulaRacing
             RenderSettings.fogColor = night ? new Color(0.015f, 0.02f, 0.035f) : (rainThreat ? new Color(0.28f, 0.34f, 0.36f) : dryFog);
             GameObject lightObject = new GameObject("Primary Sun");
             lightObject.transform.SetParent(raceWorld.transform);
-            lightObject.transform.rotation = Quaternion.Euler(night ? -15f : (twilight ? 12f : (desert ? 32f : (mountain ? 38f : 48f))), desert ? -42f : (coastal ? -30f : -56f), 0f);
+            lightObject.transform.rotation = Quaternion.Euler(night ? 27f : (twilight ? 12f : (desert ? 32f : (mountain ? 38f : 48f))), desert ? -42f : (coastal ? -30f : -56f), 0f);
             Light light = lightObject.AddComponent<Light>();
             light.type = LightType.Directional;
             // Night: 0.28 reads as strong track floodlighting (the old 0.08 was
@@ -114,7 +119,7 @@ namespace LocalFormulaRacing
             // the per-frame soft filter over thousands of primitive casters was
             // a dominant cost; the tier assets now make that trade per preset.)
             light.shadows = LightShadows.Soft;
-            light.shadowStrength = rainThreat ? 0.68f : 0.92f;
+            light.shadowStrength = night ? .48f : (rainThreat ? .52f : .86f);
             light.shadowBias = 0.035f;
             light.shadowNormalBias = 0.22f;
 
