@@ -15,6 +15,8 @@ namespace F1Game.Rendering
             pass = lightingShader && lightingShader.isSupported && SystemInfo.supports3DTextures &&
                 SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf)
                 ? new LightingPass(lightingShader) : null;
+            if (pass == null)
+                Debug.LogWarning("[Apex] Race lighting unavailable. Check RaceLighting.shader, HDR and 3D texture support.");
         }
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData data)
@@ -106,6 +108,7 @@ namespace F1Game.Rendering
                     material.SetTexture("_LightingDelta", lighting.rt);
                     Blitter.BlitCameraTexture(cmd, source, target, material, 2);
                     context.ExecuteCommandBuffer(cmd);
+                    state.RecordLightingPass(wet);
                 }
                 finally { CommandBufferPool.Release(cmd); }
             }

@@ -84,45 +84,22 @@ namespace LocalFormulaRacing
             // else) so it takes effect as soon as settings are loaded, not
             // only after the player revisits Display Settings.
             UiFactory.ApplyUiScale(canvas, settings.UiScale);
-            RectTransform background = UiFactory.CreatePanel(canvas.transform, "Main background", new Color(0.004f, 0.007f, 0.011f, 1f));
-            UiFactory.CreateBand(background, "Top accent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -10f), Vector2.zero, new Color(0.95f, 0.03f, 0.025f, 1f));
-            UiFactory.CreateBand(background, "Header wash", new Vector2(0f, 0.74f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.045f, 0.055f, 0.064f, 0.72f));
-            UiFactory.CreateBand(background, "Garage floor", new Vector2(0f, 0f), new Vector2(1f, 0.24f), Vector2.zero, Vector2.zero, new Color(0.024f, 0.028f, 0.032f, 1f));
-            UiFactory.CreateBand(background, "Track line left", new Vector2(0f, 0.275f), new Vector2(1f, 0.286f), new Vector2(0f, 0f), Vector2.zero, new Color(0.92f, 0.94f, 0.9f, 0.9f));
-            RectTransform redLine = UiFactory.CreateBand(background, "Track line red", new Vector2(0f, 0.235f), new Vector2(1f, 0.245f), new Vector2(0f, 0f), Vector2.zero, new Color(0.85f, 0.04f, 0.035f, 0.82f));
-            if (UiFactory.AnimationsEnabled)
-            {
-                UiPulse pulse = redLine.gameObject.AddComponent<UiPulse>();
-                pulse.speed = 0.7f;
-                pulse.minAlpha = 0.45f;
-                pulse.maxAlpha = 0.85f;
-            }
-            UiFactory.CreateBand(background, "Right paddock shadow", new Vector2(0.52f, 0.22f), new Vector2(1f, 0.98f), Vector2.zero, Vector2.zero, new Color(0.014f, 0.019f, 0.025f, 0.82f));
-            UiFactory.CreateBand(background, "Bottom vignette", new Vector2(0f, 0f), new Vector2(1f, 0.08f), Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.58f));
-            BuildMenuCarSilhouette(background);
+            RectTransform background = UiFactory.CreatePanel(canvas.transform, "Main background", new Color(.022f,.033f,.055f));
+            F1Game.UI.StudioBackdrop.Mount(background);
+            RectTransform menu = UiFactory.CreateRect(background, "Menu", new Vector2(.055f,.055f), new Vector2(.36f,.945f), Vector2.zero, Vector2.zero);
+            var stack = UiFactory.AddVerticalLayout(menu, 9, new RectOffset(0,0,0,0));
+            stack.childAlignment = TextAnchor.MiddleLeft;
+            stack.childControlWidth = stack.childForceExpandWidth = true;
+            var title = UiFactory.CreateText(menu, "Title", "APEX FORMULA", 66, Color.white, TextAnchor.MiddleLeft);
+            title.fontStyle = FontStyle.Italic;
+            title.resizeTextForBestFit = true;
+            title.resizeTextMinSize = 28;
+            title.resizeTextMaxSize = 68;
+            title.rectTransform.sizeDelta = new Vector2(440, 92);
+            var subtitle = UiFactory.CreateText(menu, "Season", data.Calendar.events.Count + " ROUNDS     /     SEASON " +
+                career.Save.currentSeason, 20, UiFactory.TextMuted, TextAnchor.UpperLeft);
+            subtitle.rectTransform.sizeDelta = new Vector2(440, 42);
 
-            RectTransform titleArea = UiFactory.CreateRect(background, "Title area", new Vector2(0.055f, 0.62f), new Vector2(0.64f, 0.92f), Vector2.zero, Vector2.zero);
-            Text title = UiFactory.CreateText(titleArea, "Title", "LOCAL FORMULA", 74, Color.white, TextAnchor.UpperLeft);
-            title.GetComponent<RectTransform>().sizeDelta = new Vector2(920f, 94f);
-            RectTransform titleUnderline = UiFactory.CreateRect(titleArea, "Title underline", new Vector2(0f, 1f), new Vector2(0f, 1f), Vector2.zero, Vector2.zero);
-            titleUnderline.sizeDelta = new Vector2(238f, 5f);
-            titleUnderline.pivot = new Vector2(0f, 1f);
-            titleUnderline.anchoredPosition = new Vector2(4f, -84f);
-            Image underlineImage = titleUnderline.gameObject.AddComponent<Image>();
-            UiFactory.StyleRoundedSmall(underlineImage, UiFactory.Accent);
-            Text subtitle = UiFactory.CreateText(titleArea, "Subtitle", "CAREER RACING", 30, new Color(0.95f, 0.05f, 0.04f), TextAnchor.UpperLeft);
-            subtitle.GetComponent<RectTransform>().anchoredPosition = new Vector2(2f, -100f);
-            Text seasonTag = UiFactory.CreateText(titleArea, "Season tag", data.Calendar.events.Count + " ROUND WORLD SEASON", 20, new Color(0.74f, 0.84f, 0.88f), TextAnchor.UpperLeft);
-            seasonTag.GetComponent<RectTransform>().anchoredPosition = new Vector2(4f, -142f);
-
-            // Trimmed to the five things a player actually starts from here.
-            // Track Info, Driver Ratings, Career Stats and Race Weekend all live
-            // inside the Career hub now instead of cluttering the front door.
-            // Each entry is a small hover-reactive card (title + one-line
-            // description) rather than a plain stacked button, so the front door
-            // reads as a set of designed choices.
-            RectTransform menu = UiFactory.CreateRect(background, "Menu", new Vector2(0.06f, 0.16f), new Vector2(0.32f, 0.6f), Vector2.zero, Vector2.zero);
-            UiFactory.AddVerticalLayout(menu, 10, new RectOffset(0, 0, 0, 0));
             string careerCardInfo = "Season " + career.Save.currentSeason + "  ·  Round " + career.Save.currentRound;
             // Part 21: routes through GameBootstrap.ShowCareer() rather than
             // straight to ShowCareerHub, same as the post-race report's
@@ -140,79 +117,28 @@ namespace LocalFormulaRacing
             UiFactory.CreateModeCard(menu, "Settings", "Difficulty, assists, display, controls", UiFactory.AccentAmber, false, () => ShowSettings(data, career, settings));
             UiFactory.CreateModeCard(menu, "Quit", "Exit to desktop", UiFactory.TextMuted, false, Application.Quit);
 
-            // Bottom status strip: live save dot, career round, difficulty, build label.
-            RectTransform statusStrip = UiFactory.CreateBand(background, "Status strip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f), new Vector2(0f, 34f), new Color(0.004f, 0.006f, 0.009f, 0.92f));
-            Image saveDot = UiFactory.CreatePulsingDot(statusStrip, "Save state", 12f, UiFactory.AccentGreen);
-            RectTransform saveDotRect = saveDot.rectTransform;
-            saveDotRect.anchorMin = new Vector2(0f, 0.5f);
-            saveDotRect.anchorMax = new Vector2(0f, 0.5f);
-            saveDotRect.anchoredPosition = new Vector2(24f, 0f);
-            // Brighter than TextMuted: this persistent line sits on the darkest
-            // band in the app, where the muted grey was the lowest-contrast
-            // text/background combination anywhere in the UI.
-            Text status = UiFactory.CreateText(statusStrip, "Status text",
-                "CAREER SAVE LOADED  ·  SEASON " + career.Save.currentSeason + " ROUND " + career.Save.currentRound +
-                "  ·  DIFFICULTY " + settings.Difficulty.ToString().ToUpperInvariant() +
-                "  ·  LOCAL FORMULA", 14, new Color(0.78f, 0.85f, 0.9f, 1f), TextAnchor.MiddleCenter);
-            RectTransform statusRect = status.GetComponent<RectTransform>();
-            statusRect.anchorMin = Vector2.zero;
-            statusRect.anchorMax = Vector2.one;
-            statusRect.offsetMin = Vector2.zero;
-            statusRect.offsetMax = Vector2.zero;
-
-            // Career summary panel: designed card with header row, key stats as
-            // proper stat tiles, and the next event called out.
-            RectTransform summary = UiFactory.CreateGlassPanel(background, "Career summary", new Vector2(0.58f, 0.14f), new Vector2(0.92f, 0.7f), Vector2.zero, Vector2.zero, new Color(0.02f, 0.03f, 0.042f, 0.92f));
-            RectTransform summaryAccent = UiFactory.CreateRect(summary, "Summary accent", new Vector2(0f, 1f), new Vector2(0f, 1f), Vector2.zero, Vector2.zero);
-            summaryAccent.sizeDelta = new Vector2(84f, 4f);
-            summaryAccent.pivot = new Vector2(0f, 1f);
-            summaryAccent.anchoredPosition = new Vector2(28f, -16f);
-            Image summaryAccentImage = summaryAccent.gameObject.AddComponent<Image>();
-            UiFactory.StyleRoundedSmall(summaryAccentImage, UiFactory.Accent);
-
-            Text heading = UiFactory.CreateText(summary, "Summary title", "NEXT WEEKEND", 17, UiFactory.TextMuted, TextAnchor.UpperLeft);
-            heading.GetComponent<RectTransform>().anchoredPosition = new Vector2(28f, -30f);
             TeamData team = data.FindTeam(career.Save.playerTeamId);
             CalendarEventData current = career.CurrentEvent();
             PlayerRecordsData records = PlayerRecordsStore.Data;
-            Text eventTitle = UiFactory.CreateText(summary, "Summary event", (current == null ? "Prototype GP" : current.displayName).ToUpperInvariant(), 30, Color.white, TextAnchor.UpperLeft);
-            RectTransform eventTitleRect = eventTitle.GetComponent<RectTransform>();
-            eventTitleRect.sizeDelta = new Vector2(560f, 44f);
-            eventTitleRect.anchoredPosition = new Vector2(28f, -58f);
+            void Caption(string label, string value, float y, int size, Color tint)
+            {
+                Text line = UiFactory.CreateText(background, label, value, size, tint, TextAnchor.MiddleRight);
+                RectTransform rect = line.rectTransform;
+                rect.anchorMin = new Vector2(.39f, y);
+                rect.anchorMax = new Vector2(.944f, y);
+                rect.offsetMin = new Vector2(0, -size * .78f);
+                rect.offsetMax = new Vector2(0, size * .78f);
+                line.resizeTextForBestFit = true;
+                line.resizeTextMinSize = 13;
+                line.resizeTextMaxSize = size;
+                line.raycastTarget = false;
+            }
 
-            Text driverLine = UiFactory.CreateText(summary, "Summary driver",
-                career.Save.playerDriverName + "   ·   " + (team == null ? career.Save.playerTeamId : team.name) +
-                "\nSeason " + career.Save.currentSeason + "  ·  Round " + career.Save.currentRound,
-                19, new Color(0.82f, 0.9f, 0.94f), TextAnchor.UpperLeft);
-            RectTransform driverLineRect = driverLine.GetComponent<RectTransform>();
-            driverLineRect.sizeDelta = new Vector2(560f, 60f);
-            driverLineRect.anchoredPosition = new Vector2(28f, -112f);
-            driverLine.verticalOverflow = VerticalWrapMode.Overflow;
-
-            RectTransform summaryStats = UiFactory.CreateRect(summary, "Summary stats", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(24f, 22f), new Vector2(-24f, 104f));
-            UiFactory.AddHorizontalLayout(summaryStats, 10, new RectOffset(0, 0, 0, 0));
-            UiFactory.CreateStatCard(summaryStats, "Wins", records.raceWins.ToString(), 118f);
-            UiFactory.CreateStatCard(summaryStats, "Podiums", records.podiums.ToString(), 118f);
-            UiFactory.CreateStatCard(summaryStats, "Poles", records.polePositions.ToString(), 118f);
-            UiFactory.CreateStatCard(summaryStats, "Resources", career.Save.resourcePoints + " RP", 148f);
-        }
-
-        void BuildMenuCarSilhouette(RectTransform background)
-        {
-            RectTransform car = UiFactory.CreateRect(background, "Menu car silhouette", new Vector2(0.46f, 0.31f), new Vector2(0.97f, 0.58f), Vector2.zero, Vector2.zero);
-            UiFactory.CreateBand(car, "Rear shadow", new Vector2(0.02f, 0.13f), new Vector2(0.98f, 0.29f), Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.78f));
-            UiFactory.CreateBand(car, "Floor", new Vector2(0.08f, 0.38f), new Vector2(0.88f, 0.49f), Vector2.zero, Vector2.zero, new Color(0.22f, 0.24f, 0.25f, 0.96f));
-            UiFactory.CreateBand(car, "Sidepod left", new Vector2(0.3f, 0.46f), new Vector2(0.58f, 0.6f), Vector2.zero, Vector2.zero, new Color(0.9f, 0.045f, 0.035f, 0.98f));
-            UiFactory.CreateBand(car, "Survival cell", new Vector2(0.42f, 0.56f), new Vector2(0.68f, 0.72f), Vector2.zero, Vector2.zero, new Color(0.96f, 0.065f, 0.045f, 0.98f));
-            UiFactory.CreateBand(car, "Nose", new Vector2(0.64f, 0.52f), new Vector2(0.96f, 0.59f), Vector2.zero, Vector2.zero, new Color(0.96f, 0.065f, 0.045f, 0.98f));
-            UiFactory.CreateBand(car, "Rear wing", new Vector2(0.04f, 0.56f), new Vector2(0.2f, 0.74f), Vector2.zero, Vector2.zero, new Color(0.88f, 0.92f, 0.9f, 0.94f));
-            UiFactory.CreateBand(car, "Beam wing", new Vector2(0.08f, 0.47f), new Vector2(0.31f, 0.54f), Vector2.zero, Vector2.zero, new Color(0.78f, 0.82f, 0.84f, 0.86f));
-            UiFactory.CreateBand(car, "Front wing", new Vector2(0.87f, 0.42f), new Vector2(1f, 0.68f), Vector2.zero, Vector2.zero, new Color(0.88f, 0.92f, 0.9f, 0.94f));
-            UiFactory.CreateBand(car, "Wheel rear", new Vector2(0.15f, 0.08f), new Vector2(0.3f, 0.38f), Vector2.zero, Vector2.zero, new Color(0.002f, 0.003f, 0.005f, 1f));
-            UiFactory.CreateBand(car, "Wheel front", new Vector2(0.72f, 0.08f), new Vector2(0.87f, 0.38f), Vector2.zero, Vector2.zero, new Color(0.002f, 0.003f, 0.005f, 1f));
-            UiFactory.CreateBand(car, "Tyre shine rear", new Vector2(0.18f, 0.29f), new Vector2(0.27f, 0.34f), Vector2.zero, Vector2.zero, new Color(1f, 1f, 1f, 0.1f));
-            UiFactory.CreateBand(car, "Tyre shine front", new Vector2(0.75f, 0.29f), new Vector2(0.84f, 0.34f), Vector2.zero, Vector2.zero, new Color(1f, 1f, 1f, 0.1f));
-            UiFactory.CreateBand(car, "Cockpit", new Vector2(0.49f, 0.65f), new Vector2(0.58f, 0.8f), Vector2.zero, Vector2.zero, new Color(0.01f, 0.04f, 0.055f, 0.98f));
+            Caption("Round", "NEXT WEEKEND     /     ROUND " + career.Save.currentRound, .895f, 18, UiFactory.Accent);
+            Caption("Grand Prix", (current == null ? "Grand Prix" : current.displayName).ToUpperInvariant(), .844f, 40, Color.white);
+            Caption("Driver", career.Save.playerDriverName + "     /     " + (team == null ? career.Save.playerTeamId : team.name), .147f, 26, Color.white);
+            Caption("Record", records.raceWins + " WINS     /     " + records.podiums + " PODIUMS     /     " +
+                records.polePositions + " POLES     /     " + career.Save.resourcePoints + " RP", .105f, 18, UiFactory.TextMuted);
         }
 
         public void ShowCareerHub(GameDataRepository data, CareerManager career, GameSettingsStore settings)
@@ -2544,7 +2470,7 @@ namespace LocalFormulaRacing
             UiFactory.CreateSubHeader(rightList, "Graphics");
 
             RectTransform qualityControl;
-            UiFactory.CreateSettingRow(rightList, "Quality", "Shadows and anti-aliasing; applies on the next track build.", out qualityControl);
+            UiFactory.CreateSettingRow(rightList, "Quality", "High adds wet reflections. Ultra adds planar mirrors. Applies next session.", out qualityControl);
             UiFactory.CreateSegmentedControl(qualityControl, new[] { "Low", "Medium", "High", "Ultra" }, Mathf.Clamp(settings.Current.graphicsQuality, 0, 3), index =>
             {
                 settings.Current.graphicsQuality = index;

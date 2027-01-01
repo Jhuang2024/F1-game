@@ -19,6 +19,7 @@ namespace LocalFormulaRacing
         public string trackId;
         public string displayName;
         public string styleName;
+        public readonly List<Vector3> floodlightHeads = new List<Vector3>();
         public List<Vector3> centerLine = new List<Vector3>();
         public List<float> cumulativeDistances = new List<float>();
         public float length;
@@ -4610,8 +4611,8 @@ namespace LocalFormulaRacing
             // Night/twilight races push the floodlight emissive noticeably brighter -
             // the same fixture geometry needs to read as the primary light source once
             // the sun is gone, rather than a dim afterthought lit mostly by the sky.
-            float nightGlowBoost = (nightTrack || twilightTrack) ? 1.55f : 1f;
-            lightGlowMaterial = CreateMaterial("Runtime Light Glow", new Color(1f, 0.85f, 0.4f), 0f, 0.92f, new Color(1f, 0.62f, 0.15f) * nightGlowBoost);
+            float nightGlowBoost = (nightTrack || twilightTrack) ? 2.5f : 1f;
+            lightGlowMaterial = CreateMaterial("Runtime Light Glow", new Color(1f, 0.85f, 0.4f), 0f, 0.92f, new Color(1.65f, 1.53f, 1.32f) * nightGlowBoost);
             sceneryAccentMaterial = CreateMaterial("Runtime Scenery Accent", new Color(0.92f, 0.03f, 0.025f), 0.05f, 0.65f);
             trafficConeMaterial = CreateMaterial("Runtime Traffic Cone", new Color(0.95f, 0.42f, 0.03f), 0f, 0.5f);
             flagGreenMaterial = CreateMaterial("Runtime Marshal Flag Green", new Color(0.08f, 0.68f, 0.16f), 0f, 0.5f, new Color(0.02f, 0.18f, 0.04f));
@@ -10737,19 +10738,7 @@ namespace LocalFormulaRacing
                 }
             }
 
-            // A real point light only on every other mast keeps the runtime light
-            // count in check while the emissive heads carry the look everywhere.
-            if (index % 2 == 0)
-            {
-                GameObject lightAnchor = new GameObject("Light mast point light");
-                lightAnchor.transform.SetParent(transform);
-                lightAnchor.transform.position = headCenter;
-                Light light = lightAnchor.AddComponent<Light>();
-                light.type = LightType.Point;
-                light.range = 85f;
-                light.intensity = 1.3f;
-                light.color = new Color(1f, 0.93f, 0.78f);
-            }
+            Runtime.floodlightHeads.Add(headCenter);
         }
 
         void BuildScenery()
@@ -10849,7 +10838,7 @@ namespace LocalFormulaRacing
                 // rather than occasional furniture on an otherwise bare verge.
                 if (i % 6 == 0)
                 {
-                    CreateFloodlight(groundPoint + right * side * (Runtime.roadHalfWidth + 6.5f), forward, night || nightTrack || street);
+                    CreateFloodlight(groundPoint + right * side * (Runtime.roadHalfWidth + 6.5f), forward, night || nightTrack || twilightTrack || street);
                 }
 
                 // Parkland circuits (the "old-school racing venue" archetypes) get a
@@ -13382,10 +13371,8 @@ namespace LocalFormulaRacing
             lamp.GetComponent<Renderer>().sharedMaterial = lightGlowMaterial;
             MakeVisualOnly(lamp);
 
-            Light light = lamp.AddComponent<Light>();
-            light.type = LightType.Point;
-            light.range = bright ? 54f : 30f;
-            light.intensity = bright ? 1.15f : 0.45f;
+            if ((nightTrack || twilightTrack) && bright)
+                Runtime.floodlightHeads.Add(lamp.transform.position);
         }
 
         // Real tree silhouettes (per report - "whatever the trees are are just

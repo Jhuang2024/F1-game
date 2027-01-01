@@ -67,7 +67,8 @@ Shader "Hidden/LocalFormula/RaceLighting"
             float profile = saturate(h * 6) * saturate((1 - h) * 3);
             float3 q = (p + float3(_Time.y * 7, 0, _Time.y * 2)) * float3(.00009, .00018, .00009);
             float n = RaceNoise(q) * .59 + RaceNoise(q * 2.17) * .28 + RaceNoise(q * 5.07) * .13;
-            return profile * smoothstep(.67, .90, n + .48 * _RaceWeather.y);
+            // Raise coverage at low angles without filling the clear-day sky.
+            return profile * smoothstep(.608, .86, n + .44 * _RaceWeather.y);
         }
 
         float3 Clouds(float3 sky, float3 ray, float jitter)
@@ -76,7 +77,7 @@ Shader "Hidden/LocalFormula/RaceLighting"
             float3 sun = _MainLightPosition.xyz;
             float nearT = max(0, (720 - _WorldSpaceCameraPos.y) / ray.y);
             int steps = _RaceWeather.w > 2 ? 20 : (_RaceWeather.w > 1 ? 13 : 8);
-            float stride = (430 / max(.17, ray.y)) / steps;
+            float stride = (430 / max(.065, ray.y)) / steps;
             float trans = 1;
             float3 scatter = 0;
             float rim = pow(saturate(dot(sun, ray)), 10);
@@ -86,14 +87,17 @@ Shader "Hidden/LocalFormula/RaceLighting"
                 float3 p = _WorldSpaceCameraPos + ray * (nearT + (i + jitter) * stride);
                 float d = CloudDensity(p);
                 if (d < .005) continue;
-                float light = exp(-2.6 * CloudDensity(p + sun * 95));
+                float shade = CloudDensity(p + sun * 95);
+                if (_RaceWeather.w > 1) shade += .50 * CloudDensity(p + sun * 222);
+                float light = exp(-2.25 * shade);
                 float alpha = 1 - exp(-d * stride * .011);
                 float3 direct = _MainLightColor.rgb * light * (.54 + rim) * (1 - .91 * _RaceWeather.z);
-                scatter += trans * alpha * (ambient + direct);
+                float altitude = saturate((p.y - 720) / 430);
+                scatter += trans * alpha * (ambient * (.62 + .74 * altitude) + direct);
                 trans *= 1 - alpha;
                 if (trans < .025) break;
             }
-            return lerp(sky, sky * trans + scatter, smoothstep(.025, .16, ray.y));
+            return lerp(sky, sky * trans + scatter, smoothstep(.025, .11, ray.y));
         }
 
         // Integrate scattering through the cascaded main-light shadow map.
@@ -176,11 +180,15 @@ Shader "Hidden/LocalFormula/RaceLighting"
         {
             float patches = RaceNoise(p * .009) * .6 + RaceNoise(p * .043) * .4;
             float film = smoothstep(.03, .94, _RaceWeather.x * (.55 + patches));
+            // Small capillary ripples break up near reflections while keeping
+            // distant painted lines and signs stable on shallow viewing rays.
+            float2 ripple = float2(RaceNoise(p * .097), RaceNoise(p.zxy * .121)) - .5;
+            n = normalize(n + float3(ripple.x, 0, ripple.y) * .038 * film * (1 - smoothstep(3, 24, eye)));
             float3 reflected = base;
             if (_HasMirror > .5)
             {
                 float planeError = abs(dot(_RacePlane, float4(p, 1)));
-                float2 uv = ComputeNormalizedDeviceCoordinates(p, _MirrorVP);
+                float2 uv = ComputeNormalizedDeviceCoordinates(p, _MirrorVP) + ripple * (.003 * film);
                 float2 edge = min(uv, 1 - uv);
                 float fade = saturate(1 - planeError * 2) * saturate(min(edge.x, edge.y) * 16);
                 reflected = lerp(base, SAMPLE_TEXTURE2D_LOD(_RoadMirror, sampler_LinearClamp, uv, 0).rgb, fade);

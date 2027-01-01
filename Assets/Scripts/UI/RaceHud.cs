@@ -845,29 +845,36 @@ namespace LocalFormulaRacing
 
         void BuildBottomDash()
         {
-            RectTransform dash = UiFactory.CreateResponsivePanel(transform, "Speed dash", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(470f, 138f), new Vector2(0f, 12f), new Color(0.006f, 0.009f, 0.012f, 0.84f));
+            RectTransform dash = UiFactory.CreateResponsivePanel(transform, "Speed dash", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(470f, 138f), new Vector2(0f, 12f), UiFactory.HudCardBackground);
             ApplyPanelScale(dash);
             UiFactory.CreateBand(dash, "Dash accent", new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 3f), UiFactory.Accent);
 
             RectTransform revTrack = UiFactory.CreateBand(dash, "Rev track", new Vector2(0.04f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, -18f), new Vector2(0f, -8f), UiFactory.MeterTrack);
             RectTransform revFill = UiFactory.CreateBand(revTrack, "Rev fill", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.white);
             revBar = revFill.GetComponent<Image>();
+            for (int tick = 1; tick < 16; tick++)
+            {
+                var at = tick / 16f;
+                UiFactory.CreateBand(revTrack, "Shift LED divider", new Vector2(at, 0), new Vector2(at, 1),
+                    new Vector2(-1.5f, 0), new Vector2(1.5f, 0), UiFactory.PanelDark);
+            }
 
             speed = UiFactory.CreateText(dash, "Speed", "0", 52, Color.white, TextAnchor.MiddleRight);
             RectTransform speedRect = speed.GetComponent<RectTransform>();
             speedRect.anchorMin = new Vector2(0f, 0.5f);
-            speedRect.anchorMax = new Vector2(0.42f, 0.5f);
+            speedRect.anchorMax = new Vector2(0.294f, 0.5f);
             speedRect.offsetMin = new Vector2(16f, -32f);
             speedRect.offsetMax = new Vector2(0f, 34f);
 
             speedUnit = UiFactory.CreateText(dash, "Speed unit", "KM/H", 13, UiFactory.TextMuted, TextAnchor.MiddleLeft);
             RectTransform unitRect = speedUnit.GetComponent<RectTransform>();
-            unitRect.anchorMin = new Vector2(0.44f, 0.5f);
-            unitRect.anchorMax = new Vector2(0.6f, 0.5f);
+            unitRect.anchorMin = new Vector2(0.31f, 0.5f);
+            unitRect.anchorMax = new Vector2(0.435f, 0.5f);
             unitRect.offsetMin = new Vector2(0f, -30f);
             unitRect.offsetMax = new Vector2(0f, 0f);
 
             gearText = UiFactory.CreateText(dash, "Gear", "1", 56, UiFactory.Accent, TextAnchor.MiddleCenter);
+            gearText.fontStyle = FontStyle.Italic;
             RectTransform gearRect = gearText.GetComponent<RectTransform>();
             gearRect.anchorMin = new Vector2(0.44f, 0.5f);
             gearRect.anchorMax = new Vector2(0.6f, 0.5f);

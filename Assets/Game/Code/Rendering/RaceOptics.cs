@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -20,6 +21,93 @@ namespace F1Game.Rendering
         Camera mirror;
         RenderTexture target;
         bool rendering, failed;
+        bool showStatus, wetPass;
+        int lastPass = -10;
+        float nextReport;
+        string report = "";
+
+        internal void RecordLightingPass(bool wet)
+        {
+            lastPass = Time.frameCount;
+            wetPass = wet;
+        }
+
+        // Report actual pass submission, separately from configured quality.
+        // No per-frame strings or UI objects when the overlay is hidden.
+        void Update()
+        {
+            if (Input.GetKeyDown(KeyCode.F6))
+            {
+                showStatus = !showStatus;
+                nextReport = 0;
+            }
+            if (!showStatus || Time.unscaledTime < nextReport || !View) return;
+            nextReport = Time.unscaledTime + .4f;
+            int tier = GraphicsPresetService.Tier;
+            bool submitted = Time.frameCount - lastPass <= 2;
+            var cameraData = View.GetComponent<UniversalAdditionalCameraData>();
+            bool post = cameraData && cameraData.renderPostProcessing;
+            bool pbr = Road && Road.sharedMaterial && Road.sharedMaterial.IsKeywordEnabled("_NORMALMAP");
+            string lighting = tier == 0 ? "off (Low)" : submitted ? "running" : "missing";
+            string pipeline = ShaderCompat.UrpActive ? "URP" : "Built-in";
+            string reflections = Wetness <= .01f ? "dry" : !submitted || !wetPass ? "probe only" :
+                Planar ? "screen + planar" : "screen";
+            report = $"{pipeline}   /   {View.pixelWidth} x {View.pixelHeight}   /   {QualitySettings.names[QualitySettings.GetQualityLevel()]}\n" +
+                $"Post FX {(post ? "on" : "off")}    |    Lighting {lighting}    |    Road normals {(pbr ? "on" : "off")}\n" +
+                $"Surface water {Wetness:P0}    |    Reflections {reflections}";
+        }
+
+        void OnGUI()
+        {
+            if (showStatus && Active == this && !string.IsNullOrEmpty(report))
+                GUI.Box(new Rect((Screen.width - 412f) * .5f, Screen.height * .23f, 412, 68), report);
+        }
+
+        // Reuse a small set of pixel lights at real fixture positions. Reassign
+        // only outlying lamps as the view moves past them around the circuit.
+        List<Vector3> heads;
+        Light[] fixtures;
+        Vector3 lastEye;
+        bool placed;
+
+        public void SetFloodlights(List<Vector3> positions)
+        {
+            if (positions.Count == 0) return;
+            heads = positions;
+            fixtures = new Light[Mathf.Min(positions.Count, GraphicsPresetService.Tier >= 2 ? 6 : 3)];
+            for (int i = 0; i < fixtures.Length; i++)
+            {
+                var go = new GameObject("Circuit floodlight");
+                go.transform.SetParent(transform, false);
+                var lamp = fixtures[i] = go.AddComponent<Light>();
+                lamp.enabled = false;
+                lamp.type = LightType.Point;
+                lamp.shadows = LightShadows.None;
+                lamp.range = 58;
+                lamp.color = new Color(.98f, .96f, .91f);
+                lamp.intensity = Night ? 205f : 84f;
+            }
+        }
+
+        int CompareDistance(Vector3 a, Vector3 b)
+        {
+            return (a - lastEye).sqrMagnitude.CompareTo((b - lastEye).sqrMagnitude);
+        }
+
+        void LateUpdate()
+        {
+            if (fixtures == null || !View || Active != this) return;
+            Vector3 eye = View.transform.position;
+            if (placed && (eye - lastEye).sqrMagnitude < 100f) return;
+            lastEye = eye;
+            placed = true;
+            heads.Sort(CompareDistance);
+            for (int i = 0; i < fixtures.Length; i++)
+            {
+                fixtures[i].transform.position = heads[i];
+                fixtures[i].enabled = (heads[i] - eye).sqrMagnitude < 175f * 175f;
+            }
+        }
 
         public void Initialize(MeshCollider asphalt, bool night)
         {

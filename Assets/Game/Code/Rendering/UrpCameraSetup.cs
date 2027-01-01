@@ -20,6 +20,7 @@ namespace F1Game.Rendering
 
             camera.allowHDR = true;
 
+            RaceOptics.View = camera;
             if (!ShaderCompat.UrpActive)
             {
                 return;
@@ -31,9 +32,12 @@ namespace F1Game.Rendering
                 return;
             }
 
-            RaceOptics.View = camera;
-            data.renderPostProcessing = GraphicsPresetService.Tier > 0;
-            data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            bool effects = GraphicsPresetService.Tier > 0;
+            data.renderPostProcessing = effects;
+            data.requiresDepthTexture = effects;
+            data.renderShadows = true;
+            data.volumeLayerMask = 1; // RaceVolumeService creates its global volume on Default.
+            data.antialiasing = effects ? AntialiasingMode.SubpixelMorphologicalAntiAliasing : AntialiasingMode.None;
             // High SMAA: the runtime world is built from many small primitives
             // whose silhouette edges are exactly what SMAA cleans up; the
             // Medium preset left visible crawl on wings and barrier edges.

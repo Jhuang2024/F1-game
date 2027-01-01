@@ -177,6 +177,7 @@ namespace LocalFormulaRacing
             trackManager.forceDryWeather = IsTimeTrial;
             Track = trackManager.Build(eventData, Settings.Current.racingLineAssist);
             optics.Initialize(Track.roadCollider, nightGrade);
+            if (nightGrade || twilightGrade) optics.SetFloodlights(Track.floodlightHeads);
             bool wetStart = Track.weather == WeatherState.LightRain || Track.weather == WeatherState.HeavyRain;
             NoteWeatherForRuleExemptions();
             trackWetness01 = wetStart ? 1f : 0f;

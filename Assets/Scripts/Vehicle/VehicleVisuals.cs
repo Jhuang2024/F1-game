@@ -1891,6 +1891,7 @@ namespace LocalFormulaRacing
             }
 
             haloRingDetailBuilt = true;
+            if (ApexBody.Has("halo rim")) return;
             Material tubeMaterial = CreateMaterial("halo tube", new Color(0.07f, 0.08f, 0.09f), 0.7f, 0.4f);
             // Modern halos are moulded carbon-fibre, not plain painted tube -
             // the same weave texture the carbon floor uses (see

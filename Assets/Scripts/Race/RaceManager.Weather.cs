@@ -82,6 +82,7 @@ namespace LocalFormulaRacing
                 Track.weather == WeatherState.LightRain ? .82f :
                 Track.weather == WeatherState.Cloudy ? .65f : .29f;
             optics.SetWeather(water, cover, immediate);
+            ApplyWeatherLight(cover, immediate);
             if (immediate)
                 F1Game.Rendering.RaceVolumeService.SetWeatherGrade(nightGrade, twilightGrade,
                     cover > .7f, Track.weather == WeatherState.Cloudy);

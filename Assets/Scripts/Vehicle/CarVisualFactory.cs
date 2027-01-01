@@ -2,14 +2,8 @@ using UnityEngine;
 
 namespace LocalFormulaRacing
 {
-    /// <summary>
-    /// Interim car visual construction, extracted verbatim from RaceManager as
-    /// part of the monolith split (Docs/REFACTOR_MAP.md). Everything built here
-    /// is primitive-based INTERIM art: the production path is the CarRigSpec
-    /// prefab pipeline (F1Game.Vehicle) fed by real modelled assets. When an
-    /// authored car prefab exists at Resources/Cars/F1Car and
-    /// <see cref="PreferAuthoredPrefab"/> is enabled, it is used instead.
-    /// </summary>
+    // The runtime rig accepts baked parts by name. Unmodelled fittings and
+    // safety car parts use the procedural geometry below.
     public static class CarVisualFactory
     {
         /// <summary>Flip once the authored prefab path is validated in-editor.</summary>
@@ -81,10 +75,10 @@ namespace LocalFormulaRacing
             // reads on any surface, day or night.
             Color bodyPrimary = EnsureVisibleBodyColor(primary);
             Color bodySecondary = EnsureVisibleBodyColor(secondary);
-            Material primaryMaterial = CreateMaterial(driverName + " primary", bodyPrimary, 0.22f, 0.86f, bodyPrimary * 0.16f);
-            Material secondaryMaterial = CreateMaterial(driverName + " secondary", bodySecondary, 0.18f, 0.82f, bodySecondary * 0.12f);
-            Material tyreMaterial = CreateMaterial(driverName + " tyre", new Color(0.008f, 0.009f, 0.011f), 0.02f, 0.28f);
-            Material rimMaterial = CreateMaterial(driverName + " rim", new Color(0.76f, 0.76f, 0.74f), 0.65f, 0.82f);
+            Material primaryMaterial = CreateMaterial(driverName + " primary", bodyPrimary, 0.38f, 0.83f);
+            Material secondaryMaterial = CreateMaterial(driverName + " secondary", bodySecondary, 0.32f, 0.81f);
+            Material tyreMaterial = CreateMaterial(driverName + " tyre", new Color(0.088f, 0.092f, 0.103f), 0.01f, 0.42f);
+            Material rimMaterial = CreateMaterial(driverName + " rim", new Color(0.23f, 0.25f, 0.29f), 0.74f, 0.69f);
             Material floorMaterial = CreateMaterial(driverName + " carbon floor", new Color(0.012f, 0.014f, 0.016f), 0.35f, 0.68f);
             Material visorMaterial = CreateMaterial(driverName + " visor", new Color(0.01f, 0.04f, 0.08f), 0.45f, 0.96f);
             Material helmetMaterial = CreateMaterial(driverName + " helmet", Color.Lerp(secondary, Color.white, 0.35f), 0.15f, 0.88f);
@@ -103,15 +97,15 @@ namespace LocalFormulaRacing
             CreateChildCube(root.transform, "right livery flash", new Vector3(0.88f, 0.52f, -0.44f), new Vector3(0.045f, 0.16f, 1.08f), secondaryMaterial);
             CreateTaperedBox(root.transform, "narrow nose", new Vector3(0f, 0.3f, 1.62f), 0.2f, 0.48f, 0.22f, 1.95f, primaryMaterial);
             CreateChildCube(root.transform, "nose detail upper", new Vector3(0f, 0.46f, 1.63f), new Vector3(0.18f, 0.055f, 1.52f), secondaryMaterial);
-            CreateChildCube(root.transform, "nose detail tip", new Vector3(0f, 0.22f, 2.58f), new Vector3(0.12f, 0.08f, 0.18f), detailMaterial);
+            if (!ApexBody.Has("narrow nose")) CreateChildCube(root.transform, "nose detail tip", new Vector3(0f, 0.22f, 2.58f), new Vector3(0.12f, 0.08f, 0.18f), detailMaterial);
 
             // Front wing: cascaded elements at increasing attack angles so it reads
             // as an aero surface, not a stack of shelves.
             CreateChildCube(root.transform, "front wing base", new Vector3(0f, 0.15f, 2.55f), new Vector3(2.0f, 0.05f, 0.5f), Quaternion.Euler(-4f, 0f, 0f), secondaryMaterial);
-            CreateChildCube(root.transform, "front wing mid flap", new Vector3(0f, 0.24f, 2.66f), new Vector3(1.9f, 0.04f, 0.3f), Quaternion.Euler(-11f, 0f, 0f), primaryMaterial);
-            CreateChildCube(root.transform, "front wing upper flap", new Vector3(0f, 0.33f, 2.78f), new Vector3(1.72f, 0.035f, 0.22f), Quaternion.Euler(-18f, 0f, 0f), detailMaterial);
-            CreateChildCube(root.transform, "left front endplate", new Vector3(-1.04f, 0.26f, 2.6f), new Vector3(0.05f, 0.36f, 0.56f), Quaternion.Euler(0f, -6f, 0f), secondaryMaterial);
-            CreateChildCube(root.transform, "right front endplate", new Vector3(1.04f, 0.26f, 2.6f), new Vector3(0.05f, 0.36f, 0.56f), Quaternion.Euler(0f, 6f, 0f), secondaryMaterial);
+            CreateChildCube(root.transform, "front wing mid flap", new Vector3(0f, 0.214f, 2.432f), new Vector3(1.9f, 0.04f, 0.3f), Quaternion.Euler(-11f, 0f, 0f), primaryMaterial);
+            CreateChildCube(root.transform, "front wing upper flap", new Vector3(0f, 0.297f, 2.31f), new Vector3(1.72f, 0.035f, 0.22f), Quaternion.Euler(-18f, 0f, 0f), detailMaterial);
+            CreateChildCube(root.transform, "left front endplate", new Vector3(-1.04f, 0.29f, 2.386f), new Vector3(0.05f, 0.36f, 0.732f), Quaternion.Euler(0f, -6f, 0f), secondaryMaterial);
+            CreateChildCube(root.transform, "right front endplate", new Vector3(1.04f, 0.29f, 2.386f), new Vector3(0.05f, 0.36f, 0.732f), Quaternion.Euler(0f, 6f, 0f), secondaryMaterial);
             CreateChildCube(root.transform, "left endplate winglet", new Vector3(-1.02f, 0.42f, 2.62f), new Vector3(0.16f, 0.03f, 0.4f), Quaternion.Euler(0f, 0f, 14f), primaryMaterial);
             CreateChildCube(root.transform, "right endplate winglet", new Vector3(1.02f, 0.42f, 2.62f), new Vector3(0.16f, 0.03f, 0.4f), Quaternion.Euler(0f, 0f, -14f), primaryMaterial);
 
@@ -195,15 +189,15 @@ namespace LocalFormulaRacing
             CreateChildCube(root.transform, "right mirror", new Vector3(0.5f, 0.72f, 0.72f), new Vector3(0.14f, 0.07f, 0.06f), secondaryMaterial);
             CreateChildCube(root.transform, "left bargeboard", new Vector3(-0.58f, 0.26f, 0.62f), new Vector3(0.035f, 0.24f, 0.5f), detailMaterial);
             CreateChildCube(root.transform, "right bargeboard", new Vector3(0.58f, 0.26f, 0.62f), new Vector3(0.035f, 0.24f, 0.5f), detailMaterial);
-            CreateChildCube(root.transform, "engine cover stripe", new Vector3(0f, 0.86f, -0.66f), new Vector3(0.1f, 0.05f, 1.3f), secondaryMaterial);
-            CreateChildCube(root.transform, "nose number panel", new Vector3(0f, 0.42f, 2.1f), new Vector3(0.24f, 0.03f, 0.3f), CreateMaterial(driverName + " number panel", Color.Lerp(Color.white, secondary, 0.15f), 0.1f, 0.7f));
+            if (!ApexBody.Has("engine cover")) CreateChildCube(root.transform, "engine cover stripe", new Vector3(0f, 0.86f, -0.66f), new Vector3(0.1f, 0.05f, 1.3f), secondaryMaterial);
+            if (!ApexBody.Has("narrow nose")) CreateChildCube(root.transform, "nose number panel", new Vector3(0f, 0.42f, 2.1f), new Vector3(0.24f, 0.03f, 0.3f), CreateMaterial(driverName + " number panel", Color.Lerp(Color.white, secondary, 0.15f), 0.1f, 0.7f));
             // Rear edge pulled back from z=0.59 to 0.49 so the pad slab no
             // longer overlaps the steering-wheel/glove zone (gloves grip the
             // rim at z~0.585) - the driver's hands must stay visible.
             CreateChildCube(root.transform, "cockpit surround pad", new Vector3(0f, 0.72f, 0.3f), new Vector3(0.58f, 0.08f, 0.38f), inletMaterial);
 
             // Nose tip cone softens the front silhouette.
-            CreateChildSphere(root.transform, "nose tip", new Vector3(0f, 0.28f, 2.62f), new Vector3(0.2f, 0.18f, 0.42f), primaryMaterial);
+            if (!ApexBody.Has("narrow nose")) CreateChildSphere(root.transform, "nose tip", new Vector3(0f, 0.28f, 2.62f), new Vector3(0.2f, 0.18f, 0.42f), primaryMaterial);
 
             // Rear rain light: glows under braking, blinks while harvesting.
             Material rainLightMaterial = CreateMaterial(driverName + " rain light", new Color(0.28f, 0.02f, 0.02f), 0.1f, 0.6f);
@@ -368,6 +362,7 @@ namespace LocalFormulaRacing
 
         static void CreateTaperedBox(Transform parent, string objectName, Vector3 localPosition, float frontWidth, float rearWidth, float height, float length, Material material)
         {
+            if (ApexBody.Attach(parent, objectName, localPosition, Quaternion.identity, Vector3.one, material)) return;
             GameObject meshObject = new GameObject(objectName);
             meshObject.transform.SetParent(parent);
             meshObject.transform.localPosition = localPosition;
@@ -395,6 +390,10 @@ namespace LocalFormulaRacing
                 3, 7, 6, 3, 6, 2,
                 0, 1, 5, 0, 5, 4
             };
+            // The original tapered shell wound every face inward.
+            var indices = mesh.triangles;
+            System.Array.Reverse(indices);
+            mesh.triangles = indices;
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
 
@@ -412,6 +411,7 @@ namespace LocalFormulaRacing
 
         static void CreateChildCube(Transform parent, string objectName, Vector3 localPosition, Vector3 localScale, Quaternion localRotation, Material material)
         {
+            if (ApexBody.Attach(parent, objectName, localPosition, localRotation, Vector3.one, material)) return;
             GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
             cube.name = objectName;
             cube.transform.SetParent(parent);
@@ -456,7 +456,7 @@ namespace LocalFormulaRacing
 
             // Aero wheel cover on the outboard face.
             float outboard = localPosition.x < 0f ? -0.25f : 0.25f;
-            CreateWheelPart(pivot.transform, "wheel cover", new Vector3(outboard, 0f, 0f), new Vector3(0.5f, 0.012f, 0.5f), rimMaterial);
+            CreateWheelPart(pivot.transform, "wheel cover", new Vector3(outboard, 0f, 0f), new Vector3(0.371f, 0.012f, 0.371f), rimMaterial);
 
             float inboard = localPosition.x < 0f ? 0.14f : -0.14f;
             CreateWheelPart(pivot.transform, "brake disc", new Vector3(inboard, 0f, 0f), new Vector3(0.3f, 0.035f, 0.3f), brakeDiscMaterial);
@@ -480,6 +480,7 @@ namespace LocalFormulaRacing
 
         static void CreateWheelPart(Transform pivot, string partName, Vector3 localOffset, Vector3 localScale, Material material)
         {
+            if (ApexBody.Attach(pivot, partName, localOffset, Quaternion.Euler(0f, 0f, 90f), localScale, material)) return;
             GameObject part = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             part.name = partName;
             part.transform.SetParent(pivot);

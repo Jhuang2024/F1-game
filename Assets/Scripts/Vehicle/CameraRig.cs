@@ -168,6 +168,7 @@ namespace LocalFormulaRacing
             Debug.Log("[SceneryDiag] farClip=" + followCamera.farClipPlane.ToString("0") +
                       "m fog=" + RenderSettings.fog + " density=" + diagDensity.ToString("0.00000") +
                       " (50% haze at ~" + diagHalfVisibility.ToString("0") + "m)");
+            followCamera.clearFlags = CameraClearFlags.Skybox;
             followCamera.allowHDR = true;
             followCamera.allowMSAA = true;
             followCamera.backgroundColor = RenderSettings.fogColor;

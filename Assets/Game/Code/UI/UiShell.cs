@@ -257,6 +257,9 @@ namespace F1Game.UI
         {
             Router.Register(id, root =>
             {
+                // Always use the current layout for these two screens. Older local
+                // prefab bakes otherwise hide updates to the menu and telemetry.
+                if (id == MainMenuView.Id || id == HudRoot.Id) return factoryFallback(root);
                 var prefab = Resources.Load<ScreenView>(prefabResourcePath);
                 if (prefab != null)
                 {

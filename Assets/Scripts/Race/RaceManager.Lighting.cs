@@ -19,8 +19,9 @@ namespace LocalFormulaRacing
         void CreateLighting()
         {
             string trackId = EventData == null || string.IsNullOrEmpty(EventData.trackId) ? "" : EventData.trackId;
-            bool night = trackId.Contains("singapore") || trackId.Contains("las_vegas") || trackId.Contains("qatar");
-            bool twilight = trackId.Contains("abu_dhabi");
+            string weatherProfile = EventData == null || string.IsNullOrEmpty(EventData.weatherProfile) ? "" : EventData.weatherProfile.ToLowerInvariant();
+            bool night = weatherProfile.Contains("night") || trackId.Contains("singapore") || trackId.Contains("las_vegas");
+            bool twilight = weatherProfile.Contains("twilight") || trackId.Contains("abu_dhabi");
             nightGrade = night;
             twilightGrade = twilight;
             optics = raceWorld.AddComponent<F1Game.Rendering.RaceOptics>();
@@ -28,7 +29,6 @@ namespace LocalFormulaRacing
             bool coastal = trackId.Contains("jeddah") || trackId.Contains("miami") || trackId.Contains("zandvoort") || trackId.Contains("monaco") || trackId.Contains("baku");
             bool mountain = trackId.Contains("austria") || trackId.Contains("spa") || trackId.Contains("austin") || trackId.Contains("mexico");
             bool park = trackId.Contains("silverstone") || trackId.Contains("melbourne") || trackId.Contains("monza") || trackId.Contains("interlagos") || trackId.Contains("suzuka") || trackId.Contains("zandvoort");
-            string weatherProfile = EventData == null || string.IsNullOrEmpty(EventData.weatherProfile) ? "" : EventData.weatherProfile.ToLowerInvariant();
             // Time trials are forced dry (see SessionStart/TrackManager
             // forceDryWeather), so the lighting mood must not go gloomy either.
             bool rainThreat = !IsTimeTrial && (weatherProfile.Contains("wet") || weatherProfile.Contains("mixed"));
@@ -69,7 +69,7 @@ namespace LocalFormulaRacing
                 RenderSettings.ambientGroundColor = night ? new Color(0.025f, 0.028f, 0.045f) : (rainThreat ? new Color(0.08f, 0.09f, 0.1f) : (park ? new Color(0.12f, 0.18f, 0.12f) : new Color(0.18f, 0.16f, 0.14f)));
             }
 
-            RenderSettings.reflectionIntensity = rainThreat ? 0.85f : 0.68f;
+            RenderSettings.reflectionIntensity = rainThreat ? .96f : .87f;
 
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
@@ -104,7 +104,7 @@ namespace LocalFormulaRacing
             light.type = LightType.Directional;
             // Night: 0.28 reads as strong track floodlighting (the old 0.08 was
             // effectively unlit and left cars indistinguishable from the road).
-            light.intensity = night ? 0.28f : (twilight ? 0.95f : (rainThreat ? 1.0f : (desert ? 1.7f : (coastal ? 1.55f : 1.42f))));
+            light.intensity = night ? 0.28f : (twilight ? 1.12f : (desert ? 1.78f : (coastal ? 1.63f : 1.53f)));
             light.color = night ? new Color(0.6f, 0.7f, 1f)
                 : (twilight ? new Color(1f, 0.62f, 0.4f)
                 : (rainThreat ? new Color(0.76f, 0.86f, 0.92f)
@@ -119,9 +119,9 @@ namespace LocalFormulaRacing
             // the per-frame soft filter over thousands of primitive casters was
             // a dominant cost; the tier assets now make that trade per preset.)
             light.shadows = LightShadows.Soft;
-            light.shadowStrength = night ? .48f : (rainThreat ? .52f : .86f);
-            light.shadowBias = 0.035f;
-            light.shadowNormalBias = 0.22f;
+            light.shadowStrength = night ? .48f : .86f;
+            light.shadowBias = 0.12f;
+            light.shadowNormalBias = 0.26f;
 
             // Premium visual pass: a real sky. This used to be
             // RenderSettings.skybox = null - the camera cleared to a flat fog
@@ -133,6 +133,8 @@ namespace LocalFormulaRacing
             // environment mood. Assigned BEFORE the reflection probe below
             // renders, so car paint and glass pick up the sky too.
             RenderSettings.sun = light;
+            light.useColorTemperature = true;
+            light.colorTemperature = night ? 7900f : twilight ? 4500f : rainThreat ? 7150f : 5730f;
             Shader proceduralSky = Shader.Find("Skybox/Procedural");
             if (proceduralSky != null)
             {
@@ -185,37 +187,35 @@ namespace LocalFormulaRacing
             ReflectionProbe probe = probeObject.AddComponent<ReflectionProbe>();
             probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
             probe.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting;
-            probe.intensity = rainThreat ? 0.85f : 0.68f;
+            probe.intensity = RenderSettings.reflectionIntensity;
             probe.size = new Vector3(520f, 120f, 520f);
             // 512 faces: the probe renders once per session (ViaScripting, no
             // per-frame cost), so resolution only costs a few MB of cubemap
             // memory. 128 left visibly blocky sky/track reflections in car
             // paint and glass; 512 resolves the skyline cleanly.
-            probe.resolution = 512;
+            probe.resolution = quality >= 2 ? 512 : 256;
+            probe.hdr = true;
+            probe.farClipPlane = 4500f;
             probe.timeSlicingMode = UnityEngine.Rendering.ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
-            probe.RenderProbe();
+            // Capture once in FitReflectionProbeToTrack, after track construction.
             // Held so FitReflectionProbeToTrack (SessionStart, after the track
             // builds) can refit this volume over the full circuit - see below.
             runtimeReflectionProbe = probe;
 
-            if (night)
-            {
-                for (int i = 0; i < 6; i++)
-                {
-                    GameObject flood = new GameObject("Night floodlight");
-                    flood.transform.SetParent(raceWorld.transform);
-                    flood.transform.position = new Vector3(-80f + i * 58f, 18f, 30f + (i % 2) * 75f);
-                    Light floodLight = flood.AddComponent<Light>();
-                    floodLight.type = LightType.Point;
-                    floodLight.intensity = 1.8f;
-                    floodLight.range = 110f;
-                    floodLight.shadows = LightShadows.None;
-                    // Performance: six additive pixel point lights on a night track
-                    // each add a forward pass to every object in range. Vertex lighting
-                    // keeps the floodlit look at a fraction of the fill cost.
-                    floodLight.renderMode = LightRenderMode.ForceVertex;
-                }
-            }
+            clearSunIntensity = light.intensity;
+            clearSunShadow = light.shadowStrength;
+        }
+
+        float clearSunIntensity, clearSunShadow;
+
+        void ApplyWeatherLight(float coverage, bool immediate)
+        {
+            Light sun = RenderSettings.sun;
+            if (!sun || nightGrade) return;
+            float cloud = Mathf.InverseLerp(.29f, .92f, coverage);
+            float blend = immediate ? 1f : 1f - Mathf.Exp(-Time.deltaTime * .15f);
+            sun.intensity = Mathf.Lerp(sun.intensity, clearSunIntensity * (1f - cloud * .41f), blend);
+            sun.shadowStrength = Mathf.Lerp(sun.shadowStrength, clearSunShadow * (1f - cloud * .72f), blend);
         }
 
         // Reflection coverage fix (the "only the start/finish straight is
@@ -258,7 +258,7 @@ namespace LocalFormulaRacing
                 max.y - min.y + 260f,
                 max.z - min.z + 500f);
             runtimeReflectionProbe.center = worldCenter - probeTransform.position;
-            runtimeReflectionProbe.RenderProbe();
+            if (QualitySettings.realtimeReflectionProbes) runtimeReflectionProbe.RenderProbe();
             Debug.Log("[ReflectionDiag] probe refit over full track: center=" + worldCenter +
                 " size=" + runtimeReflectionProbe.size +
                 " points=" + Track.centerLine.Count +

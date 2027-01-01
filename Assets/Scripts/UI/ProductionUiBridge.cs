@@ -373,7 +373,7 @@ namespace LocalFormulaRacing
                 hasCareer = hasCareer,
                 careerSummary = summary,
                 playerName = hasCareer ? career.Save.playerDriverName : "",
-                versionLabel = "v" + Application.version + " · production migration slice",
+                versionLabel = "V" + Application.version + "     /     " + GraphicsQualityName(settings.Current.graphicsQuality).ToUpperInvariant() + " GRAPHICS",
             };
         }
 

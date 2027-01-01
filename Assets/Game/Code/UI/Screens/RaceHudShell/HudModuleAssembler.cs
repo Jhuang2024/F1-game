@@ -32,8 +32,16 @@ namespace F1Game.UI.Screens.RaceHudShell
             hud.gameObject.AddComponent<LapClockModule>().Bind(lapText, clockText);
 
             // Bottom-center: speed + gear + labelled rpm meter.
-            var gearText = Text(hud.BottomCenterDock, "Gear", 64f, TextAlignmentOptions.Center);
-            var speedText = Numeric(hud.BottomCenterDock, "Speed", 26f);
+            var dash = Row(hud.BottomCenterDock, "Dash");
+            dash.GetComponent<LayoutElement>().preferredHeight = 62;
+            var gearText = Text(dash, "Gear", 54f, TextAlignmentOptions.Center);
+            gearText.GetComponent<LayoutElement>().preferredWidth = 80;
+            gearText.color = UiTheme.Active.palette.accent;
+            gearText.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            var speedText = Numeric(dash, "Speed", 46f);
+            speedText.GetComponent<LayoutElement>().flexibleWidth = 1;
+            speedText.alignment = TextAlignmentOptions.MidlineRight;
+            speedText.enableWordWrapping = false;
             var rpmRow = Row(hud.BottomCenterDock, "Rpm");
             Label(rpmRow, "RPM", 74f);
             var rpmBar = ProgressBar(rpmRow, "Rpm");
@@ -173,7 +181,12 @@ namespace F1Game.UI.Screens.RaceHudShell
             var towerText = Numeric(hud.TimingTowerDock, "TimingTower", 18f);
             towerText.alignment = TextAlignmentOptions.TopLeft;
             // Multi-line body: the shared Text() helper sizes for one line.
-            towerText.GetComponent<LayoutElement>().preferredHeight = 572f;
+            towerText.enableAutoSizing = true;
+            towerText.fontSizeMax = 18;
+            towerText.fontSizeMin = 12;
+            towerText.enableWordWrapping = false;
+            towerText.alignment = TextAlignmentOptions.BottomLeft;
+            towerText.GetComponent<LayoutElement>().preferredHeight = 416f;
             hud.gameObject.AddComponent<TimingTowerModule>().Bind(towerText);
         }
 
@@ -182,6 +195,7 @@ namespace F1Game.UI.Screens.RaceHudShell
             var go = new GameObject("Hud" + name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var tmp = go.AddComponent<TextMeshProUGUI>();
+            tmp.raycastTarget = false;
             tmp.fontSize = size;
             tmp.alignment = align;
             tmp.color = UiTheme.Active.palette.textPrimary;

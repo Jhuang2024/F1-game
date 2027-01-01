@@ -228,21 +228,47 @@ namespace F1Game.UI
             UiTheme theme = UiTheme.Active;
             RectTransform content = ScreenScaffold(root, "Screen_MainMenu", null, out TMP_Text _);
 
+            var screen = (RectTransform)content.parent;
+            screen.GetComponentInChildren<Image>(true).color = new Color(.022f,.033f,.055f);
+            StudioBackdrop.Mount(screen);
+            content.SetAsLastSibling();
+            content.anchorMin = new Vector2(.056f, .05f);
+            content.anchorMax = new Vector2(.36f, .95f);
+            content.offsetMin = content.offsetMax = Vector2.zero;
+            var stack = content.GetComponent<VerticalLayoutGroup>();
+            stack.padding = new RectOffset();
+            stack.spacing = 14;
+            stack.childAlignment = TextAnchor.MiddleLeft;
+
             var accentBar = CreatePanel(content, "AccentBar", theme.palette.accent);
-            accentBar.gameObject.AddComponent<LayoutElement>().preferredHeight = 6f;
-
+            accentBar.gameObject.AddComponent<LayoutElement>().preferredHeight = 5;
             TMP_Text hero = CreateText(content, "HeroTitle", TextStyle.Display, "APEX FORMULA");
+            hero.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            hero.enableAutoSizing = true;
+            hero.fontSizeMin = 30;
+            hero.fontSizeMax = 70;
+            hero.enableWordWrapping = false;
+            hero.gameObject.AddComponent<LayoutElement>().preferredHeight = 84;
             TMP_Text context = CreateText(content, "CareerContext", TextStyle.H3, "");
-            context.color = theme.palette.textMuted;
+            context.color = new Color(.76f,.81f,.89f);
 
-            RectTransform actions = CreateLayoutColumn(content, "Actions", theme.spacing.small);
-            ThemedButton career = CreateButton(actions, "Btn_Career", ThemedButton.Variant.Primary, "Continue Career");
-            ThemedButton quickRace = CreateButton(actions, "Btn_QuickRace", ThemedButton.Variant.Secondary, "Quick Race");
-            ThemedButton timeTrial = CreateButton(actions, "Btn_TimeTrial", ThemedButton.Variant.Secondary, "Time Trial");
-            ThemedButton standings = CreateButton(actions, "Btn_Standings", ThemedButton.Variant.Secondary, "Standings");
-            ThemedButton settings = CreateButton(actions, "Btn_Settings", ThemedButton.Variant.Tertiary, "Settings");
-
+            RectTransform actions = CreateLayoutColumn(content, "Actions", 8, new RectOffset(0,0,16,10));
+            ThemedButton ActionRow(string id, string text, ThemedButton.Variant variant)
+            {
+                var button = CreateButton(actions, id, variant, text, 66);
+                button.Label.fontSize = 24;
+                button.Label.margin = new Vector4(24,0,24,0);
+                button.Label.alignment = TextAlignmentOptions.MidlineLeft;
+                return button;
+            }
+            var career = ActionRow("Btn_Career", "Continue Career", ThemedButton.Variant.Primary);
+            var quickRace = ActionRow("Btn_QuickRace", "Quick Race", ThemedButton.Variant.Secondary);
+            var timeTrial = ActionRow("Btn_TimeTrial", "Time Trial", ThemedButton.Variant.Secondary);
+            var standings = ActionRow("Btn_Standings", "Standings", ThemedButton.Variant.Secondary);
+            var settings = ActionRow("Btn_Settings", "Settings", ThemedButton.Variant.Tertiary);
             TMP_Text version = CreateText(content, "Version", TextStyle.Caption, "");
+            version.fontSize = 16;
+            version.characterSpacing = 3;
 
             SetUpDownNavigation(new[] { career, quickRace, timeTrial, standings, settings });
 
@@ -970,8 +996,18 @@ statGridGo.transform.SetParent(content, false);
                 rect.anchoredPosition = Vector2.zero;
                 rect.sizeDelta = new Vector2(420f, 300f);
                 var layout = go.AddComponent<VerticalLayoutGroup>();
-                layout.spacing = theme.spacing.small;
+                layout.spacing = theme.spacing.micro;
+                layout.childControlHeight = layout.childControlWidth = true;
                 layout.childForceExpandHeight = false;
+                layout.childForceExpandWidth = true;
+                if (name != "Dock_TopCenter" && name != "Dock_BottomRight")
+                {
+                    var plate = go.AddComponent<Image>();
+                    plate.color = new Color(.016f, .027f, .048f, .80f);
+                    plate.raycastTarget = false;
+                    layout.padding = new RectOffset(15, 15, 10, 10);
+                    go.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+                }
                 return rect;
             }
 
@@ -979,16 +1015,20 @@ statGridGo.transform.SetParent(content, false);
             RectTransform topLeft = MakeDock("Dock_TopLeft", new Vector2(0.035f, 0.965f), new Vector2(0.035f, 0.965f), new Vector2(0f, 1f));
             RectTransform topCenter = MakeDock("Dock_TopCenter", new Vector2(0.5f, 0.965f), new Vector2(0.5f, 0.965f), new Vector2(0.5f, 1f));
             RectTransform topRight = MakeDock("Dock_TopRight", new Vector2(0.965f, 0.965f), new Vector2(0.965f, 0.965f), new Vector2(1f, 1f));
-            // Anchored below screen-centre (not at 0.5): the top-left module
-            // column stacks ~14 modules downward with no clipping, and at the
-            // 0.5 anchor a busy race state (times block + pit status/plan +
-            // cancel button all visible) ran into the tower's first rows.
-            RectTransform timingTower = MakeDock("Dock_TimingTower", new Vector2(0.035f, 0.45f), new Vector2(0.035f, 0.45f), new Vector2(0f, 0.5f));
+            // Grow up from the lower safe area instead of centering a fixed
+            // 572px block over the lap clock and strategy controls.
+            RectTransform timingTower = MakeDock("Dock_TimingTower", new Vector2(.035f, .035f), new Vector2(.035f, .035f), Vector2.zero);
+            timingTower.sizeDelta = new Vector2(350, 0);
+            topLeft.sizeDelta = new Vector2(375, 0);
+            topRight.sizeDelta = new Vector2(345, 0);
             // Tighter spacing on the overloaded top-left column buys back one
             // module height across the stack.
             topLeft.GetComponent<VerticalLayoutGroup>().spacing = theme.spacing.micro;
             RectTransform bottomCenter = MakeDock("Dock_BottomCenter", new Vector2(0.5f, 0.035f), new Vector2(0.5f, 0.035f), new Vector2(0.5f, 0f));
             RectTransform bottomRight = MakeDock("Dock_BottomRight", new Vector2(0.965f, 0.035f), new Vector2(0.965f, 0.035f), new Vector2(1f, 0f));
+
+            bottomCenter.sizeDelta = new Vector2(340, 0);
+            bottomRight.GetComponent<VerticalLayoutGroup>().childAlignment = TextAnchor.LowerRight;
 
             // The centre stage (start lights, big-moment flashes, race-control
             // banner) is wider than a side column and centres its children.
