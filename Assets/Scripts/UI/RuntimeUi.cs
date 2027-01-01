@@ -3391,7 +3391,7 @@ namespace LocalFormulaRacing
             // the track's climate - the actual race rolls around it and runs
             // cooler in the wet - so the number is the shared gradient anchor the
             // recommendation and typical on-track wear read from.
-            ApplySessionLapLength(current);
+            ApplySessionLapLength(current, Mathf.Max(3, settings.Current.laps));
             float trackTemp = TyreStrategyRules.TrackTemperatureFor(current.weatherProfile, current.trackId);
             string conditionsBody =
                 "Track Temp   ~" + trackTemp.ToString("0") + "°C (forecast)\n" +
@@ -3550,7 +3550,7 @@ namespace LocalFormulaRacing
 
             string profile = current.weatherProfile.ToLower();
             string condition = WeatherProfileText(profile);
-            ApplySessionLapLength(current);
+            ApplySessionLapLength(current, Mathf.Max(3, settings.Current.laps));
             float trackTemp = TyreStrategyRules.TrackTemperatureFor(current.weatherProfile, current.trackId);
             float airTemp = trackTemp - 8f;
 
@@ -3710,7 +3710,7 @@ namespace LocalFormulaRacing
 
             string profile = current.weatherProfile == null ? "" : current.weatherProfile.ToLowerInvariant();
             string currentCompound = settings.Current.tyreCompound;
-            ApplySessionLapLength(current);
+            ApplySessionLapLength(current, Mathf.Max(3, settings.Current.laps));
             float raceTrackTemp = TyreStrategyRules.TrackTemperatureFor(current.weatherProfile, current.trackId);
 
             // Top row: briefing (left) + tyre selection (right).
@@ -3893,7 +3893,7 @@ namespace LocalFormulaRacing
             }
             else
             {
-                ApplySessionLapLength(current);
+                ApplySessionLapLength(current, raceLaps);
                 float stratTemp = TyreStrategyRules.TrackTemperatureFor(current == null ? null : current.weatherProfile, current == null ? null : current.trackId);
                 int softL = TyreStrategyRules.StintLapsForPlanning(TyreStrategyRules.Compound.Soft, stratTemp);
                 int medL = TyreStrategyRules.StintLapsForPlanning(TyreStrategyRules.Compound.Medium, stratTemp);
@@ -4308,18 +4308,16 @@ namespace LocalFormulaRacing
         // is a DISTANCE - so they have to tell the rules layer which circuit they are
         // talking about, or the laps they print are for a 5 km reference lap instead
         // of this one. Monaco and Spa differ by more than a factor of two.
-        void ApplySessionLapLength(CalendarEventData raceEvent)
+        void ApplySessionLapLength(CalendarEventData raceEvent, int raceLaps)
         {
             if (raceEvent != null && raceEvent.lapLengthMeters > 500f)
             {
                 TyreStrategyRules.SessionLapLengthMeters = raceEvent.lapLengthMeters;
             }
 
-            if (raceEvent != null && settings != null)
+            if (raceEvent != null)
             {
-                TyreStrategyRules.SetRaceDistance(
-                    Mathf.Max(3, settings.Current.laps),
-                    raceEvent.lapsFull > 0 ? raceEvent.lapsFull : Mathf.Max(3, settings.Current.laps));
+                TyreStrategyRules.SetRaceDistance(raceLaps, raceEvent.lapsFull > 0 ? raceEvent.lapsFull : raceLaps);
             }
         }
 
@@ -7458,7 +7456,7 @@ namespace LocalFormulaRacing
             // Track temp from the shared wear gradient (with its per-track offset)
             // so the briefing's temperature, its recommendation and the on-track
             // wear all agree; air temp trails it by ~7C as before.
-            ApplySessionLapLength(current);
+            ApplySessionLapLength(current, raceLaps);
             float trackTempC = TyreStrategyRules.TrackTemperatureFor(profile, current == null ? null : current.trackId);
             int track = Mathf.RoundToInt(trackTempC);
             int air = track - 7;
