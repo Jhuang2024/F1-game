@@ -178,7 +178,10 @@ namespace LocalFormulaRacing
             Track = trackManager.Build(eventData, Settings.Current.racingLineAssist);
             optics.Initialize(Track.roadCollider, nightGrade);
             bool wetStart = Track.weather == WeatherState.LightRain || Track.weather == WeatherState.HeavyRain;
-            UpdateRoadAppearance(wetStart ? 1f : 0f, true);
+            NoteWeatherForRuleExemptions();
+            trackWetness01 = wetStart ? 1f : 0f;
+            TyreState.TrackWetness01 = trackWetness01;
+            UpdateRoadAppearance(trackWetness01, true);
             // The probe created in CreateLighting only covered a 520m box at the
             // origin (start/finish) and rendered before the world existed - refit
             // it over the whole circuit now that the track is built, so the

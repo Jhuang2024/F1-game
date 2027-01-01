@@ -3172,7 +3172,7 @@ namespace LocalFormulaRacing
             // A wrong-compound-for-the-weather car is never "fine to the flag"
             // whatever the wear projection says - the crossover paths stay open.
             WeatherState currentWeather = raceManager.Track == null ? WeatherState.Clear : raceManager.Track.weather;
-            bool trackWetNow = currentWeather == WeatherState.LightRain || currentWeather == WeatherState.HeavyRain;
+            bool trackWetNow = raceManager.WantsRainTyres(participant);
             bool onWetCompoundNow = AiPitStrategyRules.IsWetCompound(MapStintCompound(currentCompound));
             bool weatherMismatchNow = trackWetNow != onWetCompoundNow;
             bool extraStopPointless = participant.pitStops >= 1 && tyreReachesFlag && !weatherMismatchNow;
@@ -3325,7 +3325,7 @@ namespace LocalFormulaRacing
             // past this driver's reaction window (sharper awareness reacts sooner;
             // crossing TO wets is more urgent than coming back to slicks). The
             // stop itself picks the weather-correct compound, same as any stop.
-            bool trackWet = currentWeather == WeatherState.LightRain || currentWeather == WeatherState.HeavyRain;
+            bool trackWet = trackWetNow;
             bool onWetCompound = AiPitStrategyRules.IsWetCompound(MapStintCompound(currentCompound));
             if (raceManager.CurrentSession != RaceWeekendSession.Qualifying &&
                 participant.lapTracker.CompletedLaps > 0 &&
@@ -3359,26 +3359,10 @@ namespace LocalFormulaRacing
             // different DRY specifications? Checking pitStops == 0 was the old
             // "mandatory stop" test and would let a car that pitted soft->soft sit
             // out, which is now a disqualification. A wet race voids the rule.
-            if (raceManager.CurrentSession != RaceWeekendSession.Qualifying && !raceManager.IsTimeTrial &&
-                !raceManager.RaceDeclaredWet &&
-                raceManager.RaceLaps >= PenaltyRules.TwoCompoundMinimumRaceLaps &&
-                participant.lapTracker.CompletedLaps + 1 >= Mathf.Max(2, Mathf.CeilToInt(raceManager.RaceLaps * 0.62f)))
-            {
-                int distinctDry;
-                bool usedWet;
-                participant.CountDryCompoundsUsed(out distinctDry, out usedWet);
-                if (!usedWet && distinctDry < 2)
-                {
-                    command.pitRequest = true;
-                }
-            }
+            if (raceManager.OwesDryCompound(participant) &&
+                participant.lapTracker.CompletedLaps + 1 >= Mathf.Max(2, Mathf.CeilToInt(raceManager.RaceLaps * .62f)))
+                command.pitRequest = true;
 
-            // Qualifying has no strategy stops - a car comes in at the end of its run,
-            // which UpdateQualifyingPitReturn drives, not through a pit REQUEST. Most
-            // individual triggers above are already session-gated, but the wear and
-            // strategy-lap ones were not, so on a short race-lap setting an AI could
-            // decide mid-Q2 that it was due a stop. One blanket suppression rather
-            // than a gate per trigger, so a trigger added later can't reopen this.
             if (raceManager.CurrentSession == RaceWeekendSession.Qualifying)
             {
                 command.pitRequest = false;
@@ -3393,7 +3377,7 @@ namespace LocalFormulaRacing
             // driven) vs RaceLaps so it engages the moment the last lap starts.
             if (raceManager.CurrentSession != RaceWeekendSession.Qualifying &&
                 participant.lapTracker != null &&
-                AiPitStrategyRules.FinalLapSuppressesNewRequest(participant.lapTracker.CompletedLaps, raceManager.RaceLaps))
+                (raceManager.LeaderHasFinished || AiPitStrategyRules.FinalLapSuppressesNewRequest(participant.lapTracker.CompletedLaps, raceManager.RaceLaps)))
             {
                 command.pitRequest = false;
             }
@@ -3536,7 +3520,7 @@ namespace LocalFormulaRacing
                 drsAutoHoldTimer = Mathf.Max(0f, drsAutoHoldTimer - Time.deltaTime);
             }
 
-            bool drsHeldOpen = (drsLegal || drsAutoHoldTimer > 0f) && command.brake <= 0.2f;
+            bool drsHeldOpen = (drsLegal || (drsAutoHoldTimer > 0f && raceManager.CanHoldWing(participant))) && command.brake <= 0.2f;
             command.drs = drsHeldOpen && drsCommittedThisZone;
 
             ApplySafetyCarFollowing(ref command);

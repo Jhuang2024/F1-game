@@ -89,6 +89,8 @@ namespace LocalFormulaRacing
 
             RaceParticipant participant = PlayerParticipant;
             participant.vehicle.ClearPitRequest();
+            participant.manualCompoundChoice = false;
+            participant.requestedPitCompoundSet = false;
             participant.pitTyreSelectionActive = false;
             participant.pitAutoTriggered = false;
             ClearManualPitRequestTracking(participant);

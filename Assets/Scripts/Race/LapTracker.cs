@@ -14,6 +14,14 @@ namespace LocalFormulaRacing
         public TrackProgress CurrentProgress { get; private set; }
         public int CurrentSector { get; private set; }
         public bool CompletedRace { get; private set; }
+        public float LastCrossingTime { get; private set; }
+        public float RaceDistanceLaps => awaitingRaceStartLine ? 0f : CompletedLaps + CurrentProgress.normalized;
+
+        public void TakeChequeredFlag()
+        {
+            CompletedRace = true;
+            TotalProgressDistance = CompletedLaps * Track.length;
+        }
         public bool CurrentLapInvalidated { get; private set; }
         public bool LastLapInvalidated { get; private set; }
         public int ValidLapsCompleted { get; private set; }
@@ -79,6 +87,7 @@ namespace LocalFormulaRacing
             sawSectorTwo = false;
             sawSectorThree = false;
             awaitingRaceStartLine = false;
+            LastCrossingTime = 0f;
             CompletedRace = false;
             CurrentLapInvalidated = false;
             LastLapInvalidated = false;
@@ -397,6 +406,11 @@ namespace LocalFormulaRacing
             }
 
             CompleteSector(3);
+            // Estimate the crossing within this frame rather than awarding ties
+            // to whichever driver happens to be first in the participant list.
+            float travel = 1f - previousNormalized + CurrentProgress.normalized;
+            LastCrossingTime = Time.time - Time.deltaTime *
+                Mathf.Clamp01(CurrentProgress.normalized / Mathf.Max(.00001f, travel));
             CompletedLaps++;
             TotalProgressDistance = CompletedLaps * Track.length + CurrentProgress.distance + progressDistanceOffset;
             LastLapTime = CurrentLapTime;

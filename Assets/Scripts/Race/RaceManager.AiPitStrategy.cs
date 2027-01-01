@@ -23,7 +23,7 @@ namespace LocalFormulaRacing
         public bool ShouldAiPitUnderSafetyCar(RaceParticipant participant)
         {
             if (participant == null || participant.vehicle == null || participant.vehicle.Tyres == null || participant.lapTracker == null ||
-                CurrentSession == RaceWeekendSession.Qualifying || IsTimeTrial)
+                !IsScoredRaceSession || chequeredFlag)
             {
                 return false;
             }
@@ -89,14 +89,13 @@ namespace LocalFormulaRacing
 
             // Decision core lives in AiPitStrategyRules; this method supplies
             // the live inputs.
-            bool mandatoryStopOwed = participant.pitStops == 0;
+            bool mandatoryStopOwed = OwesDryCompound(participant);
             bool tyresWorn = wear < AiPitStrategyRules.SafetyCarWornTyreWear;
 
             int windowLap = NextPlannedPitLapFor(participant);
             bool windowClose = windowLap > 0 && completedLaps >= windowLap - AiPitStrategyRules.SafetyCarWindowCloseLaps;
 
-            WeatherState currentWeather = Track == null ? WeatherState.Clear : Track.weather;
-            bool wetNow = currentWeather == WeatherState.LightRain || currentWeather == WeatherState.HeavyRain;
+            bool wetNow = WantsRainTyres(participant);
             TyreCompound currentCompound = participant.vehicle.Tyres.Compound;
             bool onWetTyre = currentCompound == TyreCompound.Intermediate || currentCompound == TyreCompound.Wet;
             bool weatherMismatch = wetNow != onWetTyre;
@@ -116,7 +115,7 @@ namespace LocalFormulaRacing
         public bool ShouldAiPitForUndercut(RaceParticipant participant)
         {
             if (participant == null || participant.vehicle == null || participant.vehicle.Tyres == null || participant.lapTracker == null ||
-                CurrentSession == RaceWeekendSession.Qualifying || IsTimeTrial)
+                !IsScoredRaceSession || chequeredFlag)
             {
                 return false;
             }
@@ -129,6 +128,7 @@ namespace LocalFormulaRacing
             // Decision core lives in AiPitStrategyRules; this method supplies
             // the live inputs (window, wear, who is actually ahead and how far).
             RaceParticipant ahead = FindCarAhead(participant, 40f);
+            if (IsSprintRace) return false;
             bool rivalAheadUnstopped = ahead != null && ahead.pitStops == 0 && !ahead.retired && !ahead.finished;
             return AiPitStrategyRules.ShouldPitForUndercut(
                 participant.lapTracker.CompletedLaps,
@@ -179,7 +179,7 @@ namespace LocalFormulaRacing
                 return false;
             }
 
-            if (CurrentSession == RaceWeekendSession.Qualifying || IsTimeTrial)
+            if (!IsScoredRaceSession || chequeredFlag)
             {
                 return false;
             }
@@ -189,6 +189,7 @@ namespace LocalFormulaRacing
                 return false;
             }
 
+            if (IsSprintRace) return false;
             int targetLap = RecommendedPitLap(participant);
             int currentLapNumber = participant.lapTracker.CompletedLaps + 1;
 

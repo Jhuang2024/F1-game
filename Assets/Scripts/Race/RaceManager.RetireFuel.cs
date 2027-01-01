@@ -23,8 +23,9 @@ namespace LocalFormulaRacing
             participant.retired = true;
             participant.retirementReason = string.IsNullOrEmpty(reason) ? "Damage" : reason;
             GameEvents.Publish(new RetirementEvent(participant.driverId, participant.retirementReason));
-            float retiredTime = RaceElapsed + 9999f + Mathf.Max(0f, RaceLaps - (participant.lapTracker == null ? 0 : participant.lapTracker.CompletedLaps)) * 120f;
-            State.OnParticipantFinished(participant, retiredTime);
+            State.OnParticipantFinished(participant, RaceElapsed);
+            participant.overrideArmed = false;
+            if (participant.vehicle) participant.vehicle.SetOverrideModeArmed(false);
             if (string.IsNullOrEmpty(participant.penaltyReason))
             {
                 participant.penaltyReason = "DNF " + participant.retirementReason;
@@ -82,7 +83,8 @@ namespace LocalFormulaRacing
                 return;
             }
 
-            float remainingLaps = Mathf.Max(0f, RaceLaps - (participant.lapTracker.CompletedLaps + participant.lapTracker.CurrentProgress.normalized));
+            float remainingLaps = chequeredFlag ? 1f - participant.lapTracker.CurrentProgress.normalized :
+                Mathf.Max(0f, RaceLaps - (participant.lapTracker.CompletedLaps + participant.lapTracker.CurrentProgress.normalized));
             participant.vehicle.UpdateFuelProjection(remainingLaps);
 
             if (!participant.vehicle.FuelStarved || participant.retired || participant.finished || participant.fuelStarvationRetirementApplied)

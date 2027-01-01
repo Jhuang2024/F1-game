@@ -1210,6 +1210,9 @@ namespace LocalFormulaRacing
             SoloContactIncidentCount = 0;
             SafetyCarDeploymentCount = 0;
             AiOvertakesCompletedCount = 0;
+            RaceAbandonedBeforeDistance = false;
+            chequeredFlag = false;
+            crossings.Clear();
             RedFlagCount = 0;
             RedFlagReason = "";
             RestartFollowsRedFlag = false;

@@ -1,4 +1,5 @@
 using UnityEngine;
+using F1Game.Race.Rules;
 
 namespace LocalFormulaRacing
 {
@@ -25,18 +26,9 @@ namespace LocalFormulaRacing
             // the extra tarmac a widened hairpin exists to provide would rack up
             // false track-limits warnings and penalties for it.
             float localHalfWidth = LocalHalfWidthAt(progress.distance);
-            // Barrier-flush fix: these used to allow +2.2m/+5.2m of "legal"
-            // space beyond the paved edge before even a warning - fine when
-            // the nearest barrier's own inner face was 1.5m+ further out
-            // still, but now that barriers sit flush against the edge
-            // (EdgeBarrierClearance, TrackManager.cs) a car "legally" using
-            // that old leniency would be driving straight through solid
-            // barrier geometry. Tightened to match where the wall actually
-            // is - AI never even approaches this (LegalOffsetLimit keeps it
-            // 1.8m+ inside the edge), so this only changes how forgiving the
-            // player's own track-limits margin is, not AI behaviour.
-            bool outsideWhiteLine = lateral > localHalfWidth + 0.5f;
-            bool gainedTime = lateral > localHalfWidth + 1.0f && participant.vehicle != null && Mathf.Abs(participant.vehicle.CurrentSpeedKph) > 70f;
+            bool outsideWhiteLine = PenaltyRules.IsOutsideTrackLimits(lateral, localHalfWidth);
+            bool gainedTime = participant.vehicle != null &&
+                PenaltyRules.IsGainingTime(lateral, localHalfWidth, Mathf.Abs(participant.vehicle.CurrentSpeedKph));
             // Stewarding depth: capture whether the lap was already invalidated
             // BEFORE this call, so a "lap deleted" moment only fires once per
             // lap (the very first excursion) instead of every single frame the
@@ -45,7 +37,6 @@ namespace LocalFormulaRacing
             if (outsideWhiteLine)
             {
                 participant.lapTracker.InvalidateCurrentLap();
-                participant.offTrackTimer += Time.deltaTime;
                 if (!alreadyInvalidated && participant.lapTracker.CurrentLapInvalidated && participant.isPlayer &&
                     CurrentSession == RaceWeekendSession.Qualifying)
                 {
@@ -53,15 +44,11 @@ namespace LocalFormulaRacing
                     PostEngineerMessage("Lap deleted, track limits in sector " + progress.sector + ". Push again on the next one.", false);
                 }
             }
-            else
-            {
-                participant.offTrackTimer = Mathf.Max(0f, participant.offTrackTimer - Time.deltaTime * 2.5f);
-            }
 
-            if (gainedTime && participant.offTrackTimer > 0.75f)
+            if (IsScoredRaceSession && PenaltyRules.TickExcursion(outsideWhiteLine, gainedTime,
+                    Time.deltaTime, ref participant.offTrackTimer, ref participant.excursionWarned))
             {
                 participant.trackLimitWarnings++;
-                participant.offTrackTimer = -1.6f;
                 // Stewarding depth: log the individual event (lap/sector) rather
                 // than only the running count - capped so a persistent offender
                 // over a long race can't grow this unbounded.
@@ -73,10 +60,10 @@ namespace LocalFormulaRacing
                     participant.trackLimitEventLog.RemoveAt(0);
                 }
 
-                if (participant.trackLimitWarnings >= 3)
+                if (PenaltyRules.ShouldPenaliseTrackLimits(participant.trackLimitWarnings))
                 {
                     participant.trackLimitWarnings = 0;
-                    AddPenalty(participant, 5f, "Track limits");
+                    AddPenalty(participant, PenaltyRules.TrackLimitsPenaltySeconds, PenaltyRules.TrackLimitsReason);
                     if (participant.isPlayer)
                     {
                         SessionMessage = "Track limits: +5s";

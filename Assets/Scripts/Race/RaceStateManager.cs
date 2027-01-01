@@ -91,38 +91,15 @@ namespace LocalFormulaRacing
             SortedOrder.AddRange(Participants);
             SortedOrder.Sort((a, b) =>
             {
-                if (a.finished && b.finished)
+                if (a.retired != b.retired) return a.retired ? 1 : -1;
+                if (!a.retired && (a.finished || b.finished))
                 {
-                    if (a.retired != b.retired)
-                    {
-                        return a.retired ? 1 : -1;
-                    }
-
-                    if (a.retired)
-                    {
-                        // Retired cars rank by how far they actually got, which is
-                        // what RaceClassifier's retirement stamp encodes for the
-                        // final results (a lap-19 retirement classifies ahead of a
-                        // lap-1 one). Comparing finishingPosition here meant
-                        // "retired EARLIER ranks higher" - the exact inverse - so
-                        // the live DNF block listed the first crash at the top and
-                        // then flipped the moment the flag fell. Retirements no
-                        // longer carry a finishingPosition at all, so this is also
-                        // the only thing keeping the retired block deterministic.
-                        return GetProgressDistance(b).CompareTo(GetProgressDistance(a));
-                    }
-
+                    // A lapped finisher must not jump a car still on the lead lap.
+                    int lapsA = GetCompletedLaps(a) + (a.finished ? 0 : 1);
+                    int lapsB = GetCompletedLaps(b) + (b.finished ? 0 : 1);
+                    if (lapsA != lapsB) return lapsB.CompareTo(lapsA);
+                    if (a.finished != b.finished) return a.finished ? -1 : 1;
                     return a.finishingPosition.CompareTo(b.finishingPosition);
-                }
-
-                if (a.finished)
-                {
-                    return a.retired ? 1 : -1;
-                }
-
-                if (b.finished)
-                {
-                    return b.retired ? -1 : 1;
                 }
 
                 float aDistance = GetProgressDistance(a);

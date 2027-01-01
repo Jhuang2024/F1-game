@@ -89,7 +89,7 @@ namespace LocalFormulaRacing
 
             // Very short arcade races are exempt from the two-compound rule (see
             // PenaltyRules.TwoCompoundMinimumRaceLaps).
-            if (RaceLaps < F1Game.Race.Rules.PenaltyRules.TwoCompoundMinimumRaceLaps)
+            if (!CompoundRuleApplies)
             {
                 return "";
             }

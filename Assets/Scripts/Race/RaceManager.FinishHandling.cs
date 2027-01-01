@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using F1Game.Core.Events;
 using F1Game.Race.Rules;
 using UnityEngine;
@@ -7,7 +8,7 @@ namespace LocalFormulaRacing
     /// <summary>
     /// RaceManager per-participant finish + penalty subsystem (partial). Handles a
     /// car crossing the line for the last time (HandleFinish - the two-compound
-    /// rule check, State.OnParticipantFinished, the player podium radio and the
+    /// rule check, State.OnParticipantFinished, the flag radio call and the
     /// finish camera flourish), the finish-position radio line, the two-compound
     /// dry-tyre rule (gated by the unit-tested PenaltyRules), and the AddPenalty utility
     /// (penalty seconds/reason, the PenaltyIssuedEvent and the player-only timeline
@@ -16,6 +17,46 @@ namespace LocalFormulaRacing
     /// </summary>
     public partial class RaceManager
     {
+        public bool CompoundRuleApplies => IsScoredRaceSession && !IsSprintRace &&
+            !RaceDeclaredWet && !RaceAbandonedBeforeDistance &&
+            RaceLaps >= PenaltyRules.TwoCompoundMinimumRaceLaps;
+
+        public bool OwesDryCompound(RaceParticipant participant)
+        {
+            if (!CompoundRuleApplies || participant == null || participant.retired) return false;
+            participant.CountDryCompoundsUsed(out int dry, out bool usedWet);
+            return !usedWet && dry < 2;
+        }
+
+        bool chequeredFlag;
+        public bool LeaderHasFinished => chequeredFlag;
+        readonly List<RaceParticipant> crossings = new List<RaceParticipant>();
+
+        void ResolveFinishCrossings()
+        {
+            if (crossings.Count == 0) return;
+            crossings.Sort((a, b) =>
+            {
+                int order = a.lapTracker.LastCrossingTime.CompareTo(b.lapTracker.LastCrossingTime);
+                if (order != 0) return order;
+                int laps = b.lapTracker.CompletedLaps.CompareTo(a.lapTracker.CompletedLaps);
+                return laps != 0 ? laps : a.gridPosition.CompareTo(b.gridPosition);
+            });
+            foreach (var car in crossings)
+            {
+                if (car.retired || car.finished) continue;
+                if (!chequeredFlag && !car.lapTracker.CompletedRace) continue;
+                if (!chequeredFlag && !car.isPlayer && PlayerParticipant != null && !PlayerParticipant.finished && !crossings.Contains(PlayerParticipant))
+                    PostEngineerMessage("Leader has taken the flag. Finish at the next crossing.", true);
+                chequeredFlag = true;
+                car.lapTracker.TakeChequeredFlag();
+                car.overrideArmed = false;
+                if (car.vehicle) car.vehicle.SetOverrideModeArmed(false);
+                HandleFinish(car);
+            }
+            crossings.Clear();
+        }
+
         void HandleFinish(RaceParticipant participant)
         {
             if (participant == null || participant.finished || participant.lapTracker == null || State == null)
@@ -26,12 +67,12 @@ namespace LocalFormulaRacing
             if (participant.lapTracker.CompletedRace)
             {
                 ApplyTwoCompoundRule(participant);
-                State.OnParticipantFinished(participant, RaceElapsed);
+                State.OnParticipantFinished(participant, Mathf.Max(0f, participant.lapTracker.LastCrossingTime - raceStartTime));
 
-                if (participant.isPlayer && !engineerPodiumMessageSent)
+                if (participant.isPlayer && !participant.disqualified && !engineerPodiumMessageSent)
                 {
                     engineerPodiumMessageSent = true;
-                    PostEngineerMessage(FinishEngineerMessage(participant.finishingPosition), true);
+                    PostEngineerMessage("Chequered flag. Waiting for final classification.", true);
 
                     // Part 15/19: Cinematic race presentation gets a small finish-line
                     // camera flourish (a FOV punch-in) instead of nothing happening
@@ -48,28 +89,6 @@ namespace LocalFormulaRacing
             }
         }
 
-        // Part 1: a finish-position-appropriate radio line instead of nothing at
-        // all once the chequered flag falls.
-        string FinishEngineerMessage(int position)
-        {
-            if (position == 1)
-            {
-                return "That's the win! Fantastic drive, take the flag.";
-            }
-
-            if (position <= 3)
-            {
-                return "P" + position + " and on the podium! Great result, well driven.";
-            }
-
-            if (position <= 10)
-            {
-                return "P" + position + ", points on the board. Solid job out there.";
-            }
-
-            return "P" + position + " at the flag. We'll take the data and come back stronger.";
-        }
-
         /// <summary>
         /// Enforces the REAL dry-race tyre regulation: at least two different dry
         /// specifications must be used, on pain of disqualification.
@@ -82,7 +101,7 @@ namespace LocalFormulaRacing
         /// </summary>
         void ApplyTwoCompoundRule(RaceParticipant participant)
         {
-            if (participant == null || participant.twoCompoundRuleChecked)
+            if (!CompoundRuleApplies || participant == null || participant.twoCompoundRuleChecked)
             {
                 return;
             }

@@ -6,6 +6,20 @@ namespace F1Game.Tests
     public class PenaltyRulesTests
     {
         [Test]
+        public void OneWarningPerContinuousCut()
+        {
+            bool warned = false;
+            float timer = 0f;
+            int count = 0;
+            for (int i = 0; i < 24; i++)
+                if (PenaltyRules.TickExcursion(true, true, .25f, ref timer, ref warned)) count++;
+            Assert.AreEqual(1, count);
+            Assert.IsFalse(PenaltyRules.TickExcursion(false, false, .1f, ref timer, ref warned));
+            Assert.IsFalse(PenaltyRules.TickExcursion(true, false, 5f, ref timer, ref warned));
+            Assert.IsTrue(PenaltyRules.TickExcursion(true, true, .8f, ref timer, ref warned));
+        }
+
+        [Test]
         public void TwoCompoundRuleDisqualifiesOnlyASingleDryCompoundInADryRace()
         {
             // The real dry-race rule: at least two different dry specifications, on

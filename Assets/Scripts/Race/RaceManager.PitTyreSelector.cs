@@ -49,6 +49,7 @@ namespace LocalFormulaRacing
                 return;
             }
 
+            participant.manualCompoundChoice = true;
             participant.requestedPitCompound = compound;
             participant.requestedPitCompoundSet = true;
             participant.pitTyreSelectionActive = participant.vehicle != null && participant.vehicle.PitRequested && !participant.isPitting;

@@ -12,6 +12,11 @@ namespace F1Game.Race.Rules
     /// </summary>
     public static class TyreStrategyRules
     {
+        // Different entry and exit thresholds keep marginal conditions from
+        // generating back-to-back stops. Water remains after the rain stops.
+        public static bool WantsRainTyres(float water, bool alreadyOnRainTyres)
+            => water >= (alreadyOnRainTyres ? .22f : .35f);
+
         /// <summary>Dry-compound codes matching the live TyreCompound enum values.</summary>
         public static class Compound
         {

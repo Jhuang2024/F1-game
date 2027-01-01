@@ -83,6 +83,7 @@ namespace LocalFormulaRacing
         // engineer recommendation, same as before.
         public int NextPlannedPitLapFor(RaceParticipant participant)
         {
+            if (!IsScoredRaceSession || IsSprintRace || chequeredFlag) return -1;
             if (participant == null || !participant.isPlayer)
             {
                 return RecommendedPitLap(participant);
@@ -117,6 +118,8 @@ namespace LocalFormulaRacing
                 return NextPitCompound(participant);
             }
 
+            if (WantsRainTyres(participant) || IsSprintRace) return NextPitCompound(participant);
+
             int stopIndex = participant.pitStops + 1;
             if (stopIndex > GetPlannedStopCount())
             {
@@ -127,6 +130,10 @@ namespace LocalFormulaRacing
             string planned = GetPlannedCompoundForStop(stopIndex);
             if (!string.IsNullOrEmpty(planned) && System.Enum.TryParse(planned, true, out parsed))
             {
+                if (parsed == TyreCompound.Intermediate || parsed == TyreCompound.Wet)
+                    return NextPitCompound(participant);
+                if (OwesDryCompound(participant) && parsed == participant.startingCompound &&
+                    stopIndex >= GetPlannedStopCount()) return NextPitCompound(participant);
                 return parsed;
             }
 
@@ -153,8 +160,7 @@ namespace LocalFormulaRacing
             }
 
             bool tyresWorn = participant.vehicle.Tyres.WearPercent > 65f;
-            WeatherState currentWeather = Track == null ? WeatherState.Clear : Track.weather;
-            bool wetNow = currentWeather == WeatherState.LightRain || currentWeather == WeatherState.HeavyRain;
+            bool wetNow = WantsRainTyres(participant);
             TyreCompound currentCompound = participant.vehicle.Tyres.Compound;
             bool onWetTyre = currentCompound == TyreCompound.Intermediate || currentCompound == TyreCompound.Wet;
             bool weatherMismatch = wetNow != onWetTyre;

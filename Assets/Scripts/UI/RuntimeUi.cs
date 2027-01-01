@@ -6150,8 +6150,6 @@ namespace LocalFormulaRacing
             }
 
             RaceResultEntry winner = results[0];
-            float winnerTime = winner.totalTime + winner.penaltiesSeconds;
-            float playerTime = player.totalTime + player.penaltiesSeconds;
             int positionsChanged = player.gridPosition > 0 ? player.gridPosition - player.finishingPosition : 0;
             Color positionsColor = positionsChanged > 0 ? UiFactory.AccentGreen : (positionsChanged < 0 ? UiFactory.Accent : UiFactory.TextMuted);
             string positionsLine = positionsChanged == 0 ? "No positions changed"
@@ -6162,7 +6160,7 @@ namespace LocalFormulaRacing
             float innerWidth = ReportContentWidth - 34f;
             UiFactory.CreateAutoText(yourRaceContentArea, "Your race grid", "Grid P" + (player.gridPosition > 0 ? player.gridPosition.ToString() : "-") + " -> Finish P" + player.finishingPosition, 15, UiFactory.TextPrimary, TextAnchor.UpperLeft, innerWidth);
             UiFactory.CreateAutoText(yourRaceContentArea, "Your race positions", positionsLine, 14, positionsColor, TextAnchor.UpperLeft, innerWidth);
-            UiFactory.CreateAutoText(yourRaceContentArea, "Your race gap", "Gap to winner: " + (player.finishingPosition == 1 ? "--" : "+" + Mathf.Max(0f, playerTime - winnerTime).ToString("0.0") + "s"), 14, UiFactory.TextMuted, TextAnchor.UpperLeft, innerWidth);
+            UiFactory.CreateAutoText(yourRaceContentArea, "Your race gap", "Gap to winner: " + player.GapTo(winner), 14, UiFactory.TextMuted, TextAnchor.UpperLeft, innerWidth);
             UiFactory.CreateAutoText(yourRaceContentArea, "Your race overtakes", "Overtakes made: " + player.overtakesMade, 14, UiFactory.TextMuted, TextAnchor.UpperLeft, innerWidth);
             UiFactory.CreateAutoText(yourRaceContentArea, "Your race best lap", "Best lap: " + UiFactory.FormatTime(player.bestLapTime), 14, UiFactory.TextMuted, TextAnchor.UpperLeft, innerWidth);
 
@@ -6292,8 +6290,6 @@ namespace LocalFormulaRacing
             }
 
             UiFactory.CreateSubHeader(content, "Teammate Comparison");
-            float teammateTime = teammate.totalTime + teammate.penaltiesSeconds;
-            float playerTime = player.totalTime + player.penaltiesSeconds;
             bool playerAhead = player.finishingPosition < teammate.finishingPosition;
             int pointsGap = player.points - teammate.points;
 
@@ -6302,7 +6298,7 @@ namespace LocalFormulaRacing
             float innerWidth = ReportContentWidth - 34f;
             UiFactory.CreateAutoText(contentArea, "Teammate comparison headline", player.driverName + " P" + player.finishingPosition + "   vs   " + teammate.driverName + " P" + teammate.finishingPosition, 15, UiFactory.TextPrimary, TextAnchor.UpperLeft, innerWidth);
             UiFactory.CreateAutoText(contentArea, "Teammate comparison verdict", playerAhead ? "You finished ahead of your teammate" : "Your teammate finished ahead of you", 14, playerAhead ? UiFactory.AccentGreen : UiFactory.Accent, TextAnchor.UpperLeft, innerWidth);
-            UiFactory.CreateAutoText(contentArea, "Teammate comparison gap", "Gap: " + Mathf.Abs(teammateTime - playerTime).ToString("0.0") + "s   ·   Points: " + player.points + " vs " + teammate.points + (pointsGap != 0 ? "  (" + (pointsGap > 0 ? "+" : "") + pointsGap + ")" : ""), 14, UiFactory.TextMuted, TextAnchor.UpperLeft, innerWidth);
+            UiFactory.CreateAutoText(contentArea, "Teammate comparison gap", "Gap: " + (playerAhead ? teammate.GapTo(player) : player.GapTo(teammate)) + "   ·   Points: " + player.points + " vs " + teammate.points + (pointsGap != 0 ? "  (" + (pointsGap > 0 ? "+" : "") + pointsGap + ")" : ""), 14, UiFactory.TextMuted, TextAnchor.UpperLeft, innerWidth);
 
             float lapCeiling = Mathf.Max(player.bestLapTime, teammate.bestLapTime) * 1.02f;
             int stopCeiling = Mathf.Max(1, Mathf.Max(player.pitStops, teammate.pitStops));
@@ -6643,13 +6639,14 @@ namespace LocalFormulaRacing
                 return;
             }
 
-            float winnerTime = results[0].totalTime + results[0].penaltiesSeconds;
             for (int i = 0; i < results.Count; i++)
             {
                 RaceResultEntry entry = results[i];
                 float classifiedTime = entry.totalTime + entry.penaltiesSeconds;
                 bool dnf = !string.IsNullOrEmpty(entry.penaltyReason) && entry.penaltyReason.Contains("DNF");
-                string gap = dnf ? "DNF" : (i == 0 ? UiFactory.FormatTime(classifiedTime) : "+" + (classifiedTime - winnerTime).ToString("0.0") + "s");
+                string gap = i == 0 && !dnf && !entry.disqualified
+                    ? (entry.estimatedFinish ? "~" : "") + UiFactory.FormatTime(classifiedTime)
+                    : entry.GapTo(results[0]);
                 // For classified cars this is just the time penalty, same as
                 // before. For retired cars it now shows the actual reason
                 // (collision damage, mechanical failure, stranded, ...)
@@ -7008,7 +7005,9 @@ namespace LocalFormulaRacing
             // GapLabel below. GapLabel already has the right DNF check; reuse it here
             // too instead of duplicating a P1-only special case that skipped it.
             bool isDnf = !string.IsNullOrEmpty(entry.penaltyReason) && entry.penaltyReason.Contains("DNF");
-            string timeLabel = position == 1 && !isDnf ? UiFactory.FormatTime(entry.totalTime + entry.penaltiesSeconds) : GapLabel(results, entry);
+            string timeLabel = position == 1 && !isDnf && !entry.disqualified
+                ? (entry.estimatedFinish ? "~" : "") + UiFactory.FormatTime(entry.totalTime + entry.penaltiesSeconds)
+                : GapLabel(results, entry);
             UiFactory.CreatePodiumCard(parent, position, entry.driverName, TeamLabel(race, entry.teamId), teamColor, timeLabel, 280f, height);
         }
 
@@ -7017,15 +7016,7 @@ namespace LocalFormulaRacing
         // so the podium cards can show it too.
         string GapLabel(List<RaceResultEntry> results, RaceResultEntry entry)
         {
-            bool dnf = !string.IsNullOrEmpty(entry.penaltyReason) && entry.penaltyReason.Contains("DNF");
-            if (dnf)
-            {
-                return "DNF";
-            }
-
-            float winnerTime = results[0].totalTime + results[0].penaltiesSeconds;
-            float classifiedTime = entry.totalTime + entry.penaltiesSeconds;
-            return "+" + (classifiedTime - winnerTime).ToString("0.0") + "s";
+            return entry.GapTo(results[0]);
         }
 
         public void ShowQualifyingResults(RaceManager race, List<QualifyingResultEntry> results, bool careerRace)

@@ -154,9 +154,9 @@ namespace LocalFormulaRacing
 
             // Very short races are exempt from the two-compound rule - the brief
             // says so instead of promising a rule that won't be enforced.
-            if (RaceLaps < F1Game.Race.Rules.PenaltyRules.TwoCompoundMinimumRaceLaps)
+            if (!CompoundRuleApplies)
             {
-                return "Weather is " + weather + ". Short race - no tyre-rule requirement. Push from lights to flag.";
+                return "Weather is " + weather + ". No mandatory compound change. Push from lights to flag.";
             }
 
             string planLine = GetPlannedStopCount() >= 2
@@ -587,15 +587,15 @@ namespace LocalFormulaRacing
             // like the AI (and symmetric: slicks in a race that turns wet also
             // trigger it). Suppressed on the final lap like every other
             // automatic trigger.
-            WeatherState weatherNow = Track != null ? Track.weather : WeatherState.Clear;
-            bool trackWetNow = weatherNow == WeatherState.LightRain || weatherNow == WeatherState.HeavyRain;
+            if (!IsScoredRaceSession || chequeredFlag) return;
+            bool trackWetNow = WantsRainTyres(PlayerParticipant);
             TyreCompound playerCompound = PlayerParticipant.vehicle.Tyres != null ? PlayerParticipant.vehicle.Tyres.Compound : TyreCompound.Medium;
             bool playerOnWetCompound = playerCompound == TyreCompound.Intermediate || playerCompound == TyreCompound.Wet;
             bool finalLap = F1Game.Race.Rules.AiPitStrategyRules.FinalLapSuppressesNewRequest(PlayerParticipant.lapTracker.CompletedLaps, RaceLaps);
             if (PlayerParticipant.lapTracker.CompletedLaps > 0 && trackWetNow != playerOnWetCompound && !finalLap)
             {
                 playerWeatherMismatchSeconds += Time.deltaTime;
-                if (playerWeatherMismatchSeconds > 8f)
+                if (playerWeatherMismatchSeconds > 8f && !PlayerParticipant.manualCompoundChoice)
                 {
                     playerWeatherMismatchSeconds = 0f;
                     PlayerParticipant.vehicle.RequestPit();
@@ -618,7 +618,7 @@ namespace LocalFormulaRacing
                 playerWeatherMismatchSeconds = 0f;
             }
 
-            if (!ShouldPromptPlannedStop(PlayerParticipant))
+            if (finalLap || !ShouldPromptPlannedStop(PlayerParticipant))
             {
                 return;
             }
@@ -799,7 +799,7 @@ namespace LocalFormulaRacing
                 // the same completedLaps+1 convention is what keeps this
                 // reminder and the actual auto-triggered stop on the same lap.
                 int currentLapNumber = completedLaps + 1;
-                bool mandatoryStopStillOwed = PlayerParticipant.pitStops == 0;
+                bool mandatoryStopStillOwed = OwesDryCompound(PlayerParticipant);
 
                 // Smarter strategy planner: proactive undercut alert, a couple of
                 // laps before the planned stop rather than only the "Box this lap"
@@ -825,7 +825,7 @@ namespace LocalFormulaRacing
                     TyreCompound plannedCompound = NextPlannedPitCompoundFor(PlayerParticipant);
                     float undercutGap = GetIntervalToAheadSeconds(PlayerParticipant);
                     string undercut = undercutGap > 0f && undercutGap < 2.5f ? " The undercut on the car ahead is live." : "";
-                    string requirement = mandatoryStopStillOwed ? "We still need a second dry compound." : "Second stop window is here.";
+                    string requirement = mandatoryStopStillOwed ? "We still need a second dry compound." : "Planned stop window is here.";
                     // Recommendation reason: the requirement/undercut clauses above
                     // already cover "mandatory rule" and "undercut threat" - this
                     // adds the other two most common real reasons (tyre wear, rain
@@ -839,7 +839,7 @@ namespace LocalFormulaRacing
                 if (currentLapNumber == Mathf.Max(0, targetLap - 1) && lastEngineerPitLapPrompt != completedLaps)
                 {
                     lastEngineerPitLapPrompt = completedLaps;
-                    string label = mandatoryStopStillOwed ? "Pit window opens next lap. Think about the undercut." : "Second stop window opens next lap.";
+                    string label = mandatoryStopStillOwed ? "Pit window opens next lap. Think about the undercut." : "Planned stop window opens next lap.";
                     PostEngineerMessage(label, false);
                     return;
                 }

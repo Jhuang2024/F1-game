@@ -53,27 +53,23 @@ namespace F1Game.Tests
         }
 
         [Test]
-        public void RetirementStampAlwaysClassifiesBehindAnyRunningCar()
+        public void DistancePrecedesTimeAndDsqIsLast()
         {
-            float raceElapsed = 3000f;
-            int raceLaps = 50;
-
-            // Car that retired on lap 2 of 50.
-            float retired = RaceClassifier.RetirementTimeStamp(raceElapsed, raceLaps, 2);
-            // Slowest possible running car: zero progress into the race distance.
-            float lappedEstimate = RaceClassifier.EstimateUnfinishedTotalTime(raceElapsed, raceLaps, 0f, 7000f);
-
-            Assert.Greater(retired, lappedEstimate + 5000f,
-                "A DNF must classify behind every running car by a wide margin");
+            Assert.Less(RaceClassifier.CompareResult(false, 5, false, 480, false, 4, false, 410), 0);
+            Assert.Greater(RaceClassifier.CompareResult(false, 5, false, 420, false, 5, false, 418), 0);
+            Assert.Greater(RaceClassifier.CompareResult(false, 4, true, 310, false, 4, false, 405), 0);
+            Assert.Less(RaceClassifier.CompareResult(false, 4, true, 330, false, 1, true, 90), 0);
+            Assert.Greater(RaceClassifier.CompareResult(true, 5, false, 380, false, 3, true, 290), 0);
         }
 
-        [Test]
-        public void EarlierRetirementClassifiesLowerThanLaterRetirement()
+        [TestCase(4, .96f, 0f, 5)]
+        [TestCase(3, .96f, 0f, 4)]
+        [TestCase(2, .01f, 0f, 3)]
+        [TestCase(2, .40f, 2.60f, 5)]
+        [TestCase(1, .30f, 2.60f, 4)]
+        public void ProjectOnlyToTheFirstCrossingAtOrAfterTheFlag(int laps, float fraction, float toFlag, int expected)
         {
-            float raceElapsed = 3000f;
-            float retiredLap2 = RaceClassifier.RetirementTimeStamp(raceElapsed, 50, 2);
-            float retiredLap40 = RaceClassifier.RetirementTimeStamp(raceElapsed, 50, 40);
-            Assert.Greater(retiredLap2, retiredLap40);
+            Assert.AreEqual(expected, RaceClassifier.ProjectedLaps(laps, fraction, 5, toFlag));
         }
 
         [Test]

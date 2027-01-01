@@ -786,9 +786,13 @@ namespace LocalFormulaRacing
             for (int i = 0; i < Participants.Count; i++)
             {
                 RaceParticipant participant = Participants[i];
+                if (participant == null || participant.finished || participant.retired) continue;
                 if (participant.lapTracker != null)
                 {
+                    int previousLaps = participant.lapTracker.CompletedLaps;
                     participant.lapTracker.Tick();
+                    if (IsScoredRaceSession && participant.lapTracker.CompletedLaps > previousLaps)
+                        crossings.Add(participant);
                     DiagnoseAiPace(participant);
                     DiagnoseCornerTimeLoss(participant);
                     DiagnoseErsUsage(participant);
@@ -812,8 +816,8 @@ namespace LocalFormulaRacing
                 HandleStuckEscalation(participant);
                 HandleTrackLimits(participant);
                 HandlePitService(participant);
-                HandleFinish(participant);
-                UpdateFuelState(participant);
+                if (participant.lapTracker == null || !participant.lapTracker.CompletedRace)
+                    UpdateFuelState(participant);
                 UpdateMechanicalFlags(participant);
                 UpdateDrsEligibility(participant);
 
@@ -828,6 +832,7 @@ namespace LocalFormulaRacing
                 }
             }
 
+            ResolveFinishCrossings();
             UpdateSlipstreamEffects();
             replayCapture.Tick(Participants, RaceElapsed);
             if (telemetryCapture.IsCapturing && PlayerParticipant != null)

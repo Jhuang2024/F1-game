@@ -26,6 +26,23 @@ namespace F1Game.Race.Rules
         public const int WarningsBeforePenalty = 3;
 
         public const float TrackLimitsPenaltySeconds = 5f;
+        // A sustained cut is one offence. A clean re-entry rearms the counter.
+        public static bool TickExcursion(bool outside, bool gaining, float dt,
+            ref float seconds, ref bool warned)
+        {
+            if (!outside)
+            {
+                seconds = 0f;
+                warned = false;
+                return false;
+            }
+            if (warned) return false;
+            seconds = gaining ? seconds + dt : 0f;
+            if (seconds < OffTrackWarningSeconds) return false;
+            warned = true;
+            return true;
+        }
+
         public const string TrackLimitsReason = "Track limits";
 
         // --- Blue flags (RaceManager.UpdateBlueFlags) ---

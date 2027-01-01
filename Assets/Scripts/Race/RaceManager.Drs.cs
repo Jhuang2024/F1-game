@@ -37,7 +37,7 @@ namespace LocalFormulaRacing
                 return;
             }
 
-            if (participant.retired || participant.finished || participant.isPitting || participant.pitPhase != PitPhase.None)
+            if (!CanUseAero(participant))
             {
                 participant.overrideArmed = false;
                 return;
@@ -81,7 +81,7 @@ namespace LocalFormulaRacing
         /// </summary>
         public bool IsOverrideAvailable(RaceParticipant participant)
         {
-            return participant != null && participant.overrideArmed && CanDrive;
+            return participant != null && participant.overrideArmed && CanUseAero(participant);
         }
 
         /// <summary>Override Mode budget left this lap, 0..1. HUD-facing.</summary>
@@ -120,6 +120,20 @@ namespace LocalFormulaRacing
         /// earned zone eligibility, just "am I in an activation zone and is race
         /// control allowing movable aero".
         /// </summary>
+        bool CanUseAero(RaceParticipant p)
+        {
+            return p != null && p.vehicle != null && !p.retired && !p.finished && !p.isPitting &&
+                p.pitPhase == PitPhase.None && !p.pitLimiterUntilExit && !p.vehicle.PitLimiterActive &&
+                p.vehicle.RaceControlSpeedCapKph >= 900f && CanDrive;
+        }
+
+        public bool CanHoldWing(RaceParticipant p)
+        {
+            return CanUseAero(p) && Track != null && p.lapTracker != null &&
+                Track.weather != WeatherState.LightRain && Track.weather != WeatherState.HeavyRain &&
+                drsRestartCooldownTimer <= 0f && FlagRules.DrsAllowed(FlagForParticipant(p));
+        }
+
         public bool IsDrsAvailable(RaceParticipant participant)
         {
             if (participant == null || participant.lapTracker == null || Track == null)
@@ -127,7 +141,7 @@ namespace LocalFormulaRacing
                 return false;
             }
 
-            if (!CanDrive)
+            if (!CanUseAero(participant))
             {
                 return false;
             }
@@ -153,22 +167,8 @@ namespace LocalFormulaRacing
                 return "UNAVAILABLE";
             }
 
-            // Flicker fix: this early-out used to ask Track.IsInDrsZone(normalized)
-            // while IsDrsAvailable below asks DrsZoneIndexAt (the ITrackQuery seam,
-            // distance-based). Two geometry sources answering "am I in a zone?"
-            // can disagree for a frame at zone boundaries, which read as the pill
-            // stuttering between states. One source (the same one availability
-            // uses) now answers both.
-            TrackProgress stateProgress = State == null ? participant.lapTracker.CurrentProgress : State.GetCurrentProgress(participant);
-            if (DrsZoneIndexAt(stateProgress) == 0)
-            {
-                return "UNAVAILABLE";
-            }
+            if (!CanHoldWing(participant)) return "UNAVAILABLE";
 
-            // Show ACTIVE whenever the wing is genuinely open (DrsActive: button
-            // latched, speed > 90, no brake). The boost is now strictly tied to
-            // the open wing (see VehicleController - the old 15s post-activation
-            // boost window is gone), so DrsActive alone is the whole truth.
             if (participant.vehicle.DrsActive)
             {
                 return "ACTIVE";

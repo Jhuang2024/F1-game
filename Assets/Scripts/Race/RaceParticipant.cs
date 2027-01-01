@@ -67,6 +67,8 @@ namespace LocalFormulaRacing
         public string penaltyReason = "";
         public int trackLimitWarnings;
         public float offTrackTimer;
+        public bool excursionWarned;
+        public bool manualCompoundChoice;
         // Track-limit stewarding depth: a short, capped log of individual
         // events ("Lap 4 - Sector 2") rather than just the running warning
         // count, so the post-race report can list exactly where/when each

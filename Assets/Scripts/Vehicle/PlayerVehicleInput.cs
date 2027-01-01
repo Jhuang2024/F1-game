@@ -180,7 +180,7 @@ namespace LocalFormulaRacing
                 drsAutoHoldTimer = Mathf.Max(0f, drsAutoHoldTimer - Time.deltaTime);
             }
 
-            drsLatched = command.brake <= 0.2f && (drsAvailableNow || drsAutoHoldTimer > 0f);
+            drsLatched = command.brake <= 0.2f && (drsAvailableNow || (drsAutoHoldTimer > 0f && raceManager.CanHoldWing(participant)));
 
             command.ers = input.ErsDeployHeld;
             command.drs = drsLatched;

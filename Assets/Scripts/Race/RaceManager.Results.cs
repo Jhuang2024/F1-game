@@ -27,61 +27,59 @@ namespace LocalFormulaRacing
             SortRunningOrder();
             List<RaceResultEntry> results = new List<RaceResultEntry>();
             if (State == null) return;
+            float untilFlag = 0f;
+            if (!chequeredFlag && !RaceAbandonedBeforeDistance)
+            {
+                float lead = 0f;
+                foreach (var car in State.SortedOrder)
+                    if (!car.retired && car.lapTracker)
+                        lead = Mathf.Max(lead, car.lapTracker.RaceDistanceLaps);
+                untilFlag = Mathf.Max(0f, RaceLaps - lead);
+            }
+
+            var drivers = new Dictionary<RaceResultEntry, RaceParticipant>();
             for (int i = 0; i < State.SortedOrder.Count; i++)
             {
                 RaceParticipant participant = State.SortedOrder[i];
-                // The two-compound rule only applies to cars that reach the flag;
-                // ShouldDisqualifyForTwoCompoundRule takes `retired` and bails, but
-                // keep the guard explicit here too.
-                // A sprint has no mandatory pit stop and no two-compound requirement -
-                // that is one of the things that makes it a sprint - so applying the
-                // rule there would disqualify the entire field.
-                if (!participant.retired && !IsSprintRace)
-                {
-                    ApplyTwoCompoundRule(participant);
-                }
-
-                participant.finishingPosition = i + 1;
+                // No retrospective DSQ for an abandoned race or an early
+                // retirement that ends play before another car can pit.
+                if (chequeredFlag && !participant.retired) ApplyTwoCompoundRule(participant);
                 RaceResultEntry entry = participant.ToResultEntry();
                 entry.finishingPosition = i + 1;
-                if (participant.retired)
-                {
-                    entry.totalTime = participant.finishTime;
-                    results.Add(entry);
-                    continue;
-                }
-
                 if (!participant.finished && participant.lapTracker != null)
                 {
-                    // Finishing-order fix: this used an INTEGER laps-remaining
-                    // (RaceLaps - CompletedLaps), which discards where each car
-                    // actually is on its current lap - so every car with the same
-                    // whole number of laps left tied on totalTime and the sort
-                    // below fell back to arbitrary order, and a lapped car sitting
-                    // near the start/finish line could be classified ahead of a
-                    // lead-lap car that had only just crossed it (the "3 closest to
-                    // the line, sometimes a lapped car" bug). Use FRACTIONAL laps
-                    // remaining (including current-lap normalized progress, the same
-                    // form the retired-time estimate already uses) so the estimated
-                    // finish time is strictly monotonic with real race distance:
-                    // more of the lap done -> less time left, and a lapped car
-                    // always has at least a full extra lap of time on top.
-                    entry.totalTime = RaceClassifier.EstimateUnfinishedTotalTime(
-                        RaceElapsed,
-                        RaceLaps,
-                        participant.lapTracker.CompletedLaps + participant.lapTracker.CurrentProgress.normalized,
-                        Track.length);
+                    var lap = participant.lapTracker;
+                    if (RaceAbandonedBeforeDistance)
+                    {
+                        // Use the last completed timing line. Never project through a red flag.
+                        entry.totalTime = Mathf.Max(0f, lap.LastCrossingTime - raceStartTime);
+                    }
+                    else
+                    {
+                        float fraction = lap.RaceDistanceLaps - lap.CompletedLaps;
+                        entry.estimatedFinish = true;
+                        entry.completedLaps = RaceClassifier.ProjectedLaps(lap.CompletedLaps, fraction, RaceLaps, untilFlag);
+                        entry.totalTime = RaceClassifier.EstimateUnfinishedTotalTime(
+                            RaceElapsed, entry.completedLaps, lap.CompletedLaps + fraction, Track.length);
+                    }
                 }
+                drivers.Add(entry, participant);
                 results.Add(entry);
             }
 
-            // Disqualified cars sort behind everything else.
-            RaceClassifier.AssignFinishingOrder(
-                results,
-                entry => entry.totalTime,
-                entry => entry.penaltiesSeconds,
-                entry => entry.disqualified,
-                (entry, position) => entry.finishingPosition = position);
+            results.Sort((a, b) =>
+            {
+                int order = RaceClassifier.CompareResult(
+                    a.disqualified, a.completedLaps, drivers[a].retired, a.totalTime + a.penaltiesSeconds,
+                    b.disqualified, b.completedLaps, drivers[b].retired, b.totalTime + b.penaltiesSeconds);
+                return order != 0 ? order : a.finishingPosition.CompareTo(b.finishingPosition);
+            });
+            for (int i = 0; i < results.Count; i++)
+            {
+                results[i].finishingPosition = i + 1;
+                drivers[results[i]].finishingPosition = i + 1;
+                State.SortedOrder[i] = drivers[results[i]];
+            }
 
             // The 90% rule: a car must complete at least 90% of the winner's laps to
             // be classified. Unclassified cars and DSQs score no points.
@@ -444,7 +442,7 @@ namespace LocalFormulaRacing
             // so a sprint scores its championship points and nothing else - otherwise
             // a sprint weekend would inflate the career win/podium totals by a whole
             // extra race.
-            if (IsSprintRace)
+            if (IsSprintRace || playerResult.disqualified || !playerResult.classified || playerResult.DidRetire)
             {
                 return;
             }
@@ -452,7 +450,7 @@ namespace LocalFormulaRacing
             RaceResultEntry fastest = null;
             for (int i = 0; i < results.Count; i++)
             {
-                if (results[i].bestLapTime > 0f && (fastest == null || results[i].bestLapTime < fastest.bestLapTime))
+                if (!results[i].disqualified && results[i].bestLapTime > 0f && (fastest == null || results[i].bestLapTime < fastest.bestLapTime))
                 {
                     fastest = results[i];
                 }
@@ -465,7 +463,7 @@ namespace LocalFormulaRacing
                              PlayerParticipant != null &&
                              PlayerParticipant.vehicle != null &&
                              PlayerParticipant.vehicle.Damage.OverallPercent < 20f;
-            bool wetRace = Track != null && (Track.weather == WeatherState.LightRain || Track.weather == WeatherState.HeavyRain);
+            bool wetRace = RaceDeclaredWet;
             string trackIdForRecords = EventData != null ? EventData.trackId : null;
             PlayerRecordsStore.RecordRaceFinish(playerResult.finishingPosition, playerResult.points, fastestLap, cleanRace, trackLimitWarnings,
                 trackIdForRecords, playerResult.gridPosition, playerResult.overtakesMade, wetRace);

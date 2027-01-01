@@ -3,19 +3,28 @@ using System.Collections.Generic;
 
 namespace F1Game.Race.Rules
 {
-    /// <summary>
-    /// Final-classification rules, extracted from <c>RaceManager.FinishRace</c> and
-    /// <c>RaceManager.RetireParticipant</c> so ordering behavior is testable:
-    ///
-    ///  - finished cars carry their real total time;
-    ///  - unfinished (lapped) cars get an estimated finish time that is strictly
-    ///    monotonic with real race distance (fractional laps remaining);
-    ///  - retired cars carry a stamp far beyond any finisher, ordered among
-    ///    themselves by how much of the race they still had left;
-    ///  - the final order sorts by total time plus accumulated penalty seconds.
-    /// </summary>
+    /// <summary>Race classification and estimates for drivers still running.</summary>
     public static class RaceClassifier
     {
+        // The leader's flag ends the race at each car's next valid crossing.
+        // On an early player DNF, project the field with the same nominal pace.
+        public static int ProjectedLaps(int completed, float fraction, int raceLaps, float untilFlag)
+        {
+            int next = completed + 1;
+            int atFlag = (int)Math.Ceiling(completed + (double)fraction + untilFlag - .00001);
+            return Math.Min(raceLaps, Math.Max(next, atFlag));
+        }
+
+        public static int CompareResult(bool dsqA, int lapsA, bool retiredA, float adjustedA,
+            bool dsqB, int lapsB, bool retiredB, float adjustedB)
+        {
+            if (dsqA != dsqB) return dsqA ? 1 : -1;
+            if (lapsA != lapsB) return lapsB.CompareTo(lapsA);
+            if (retiredA != retiredB) return retiredA ? 1 : -1;
+            // Retirements at equal distance retain the timing tower's order.
+            return retiredA ? 0 : adjustedA.CompareTo(adjustedB);
+        }
+
         /// <summary>Nominal lap seconds used when estimating unfinished cars: max(72, trackLength / 56).</summary>
         public static float NominalLapSeconds(float trackLengthMeters)
         {
@@ -34,16 +43,6 @@ namespace F1Game.Race.Rules
         {
             float lapsRemaining = Math.Max(0f, raceLaps - completedLapsPlusProgress);
             return raceElapsedSeconds + lapsRemaining * NominalLapSeconds(trackLengthMeters);
-        }
-
-        /// <summary>
-        /// Classification stamp for a retirement. Mirrors RetireParticipant:
-        /// raceElapsed + 9999 + laps-not-completed × 120, which places every DNF
-        /// behind every classified finisher, earliest retirements last.
-        /// </summary>
-        public static float RetirementTimeStamp(float raceElapsedSeconds, int raceLaps, int completedLaps)
-        {
-            return raceElapsedSeconds + 9999f + Math.Max(0f, raceLaps - completedLaps) * 120f;
         }
 
         /// <summary>

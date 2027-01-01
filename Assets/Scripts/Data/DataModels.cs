@@ -1050,6 +1050,21 @@ namespace LocalFormulaRacing
     [Serializable]
     public class RaceResultEntry
     {
+        public bool estimatedFinish;
+        public bool DidRetire => !string.IsNullOrEmpty(penaltyReason) && penaltyReason.Contains("DNF");
+
+        public string GapTo(RaceResultEntry leader)
+        {
+            if (disqualified) return "DSQ";
+            if (DidRetire) return "DNF";
+            if (leader == null || leader == this) return "--";
+            int laps = leader.completedLaps - completedLaps;
+            if (laps > 0) return "+" + laps + (laps == 1 ? " LAP" : " LAPS");
+            float gap = totalTime + penaltiesSeconds - leader.totalTime - leader.penaltiesSeconds;
+            return (estimatedFinish || leader.estimatedFinish ? "~+" : "+") +
+                Mathf.Max(0f, gap).ToString("0.0") + "s";
+        }
+
         // Real-regulation classification state. `classified` is the 90% rule (a car
         // must complete at least 90% of the winner's laps); `disqualified` is a DSQ,
         // e.g. failing the two-compound dry-tyre rule. Neither scores championship

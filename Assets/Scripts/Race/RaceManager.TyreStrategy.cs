@@ -72,17 +72,20 @@ namespace LocalFormulaRacing
             return (TyreCompound)TyreStrategyRules.DryStartCompoundFromRoll(roll, startTrackTempC);
         }
 
+        public bool WantsRainTyres(RaceParticipant participant)
+        {
+            var tyres = participant?.vehicle?.Tyres;
+            bool rainTyre = tyres != null && (tyres.Compound == TyreCompound.Intermediate ||
+                tyres.Compound == TyreCompound.Wet);
+            return TyreStrategyRules.WantsRainTyres(trackWetness01, rainTyre);
+        }
+
         TyreCompound NextPitCompound(RaceParticipant participant)
         {
-            if (Track.weather == WeatherState.HeavyRain)
-            {
-                return TyreCompound.Wet;
-            }
-
-            if (Track.weather == WeatherState.LightRain)
-            {
-                return TyreCompound.Intermediate;
-            }
+            if (participant == null) return TyreCompound.Medium;
+            if (WantsRainTyres(participant))
+                return Track != null && Track.weather == WeatherState.HeavyRain && trackWetness01 >= .7f
+                    ? TyreCompound.Wet : TyreCompound.Intermediate;
 
             if (participant.vehicle == null || participant.vehicle.Tyres == null)
             {
@@ -109,7 +112,7 @@ namespace LocalFormulaRacing
             // satisfies no rule and, now that the real regulation is enforced, is a
             // disqualification. If this car still owes a second dry specification,
             // shift the pick to the nearest different one.
-            if (!RaceDeclaredWet && RaceLaps >= PenaltyRules.TwoCompoundMinimumRaceLaps)
+            if (CompoundRuleApplies)
             {
                 int distinctDry;
                 bool usedWet;

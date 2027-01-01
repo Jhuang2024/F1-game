@@ -370,7 +370,12 @@ namespace LocalFormulaRacing
             participant.pitLaneHeldByOccupancy = false;
             participant.pitTimer = 0f;
             participant.pitServiceDuration = 0f;
-            participant.nextPitCompound = participant.requestedPitCompoundSet ? participant.requestedPitCompound : NextPlannedPitCompoundFor(participant);
+            participant.offTrackTimer = 0f;
+            participant.excursionWarned = false;
+            // Conditions can change between the radio call and pit commitment.
+            participant.nextPitCompound = participant.manualCompoundChoice && participant.requestedPitCompoundSet
+                ? participant.requestedPitCompound : NextPlannedPitCompoundFor(participant);
+            participant.manualCompoundChoice = false;
             participant.pitTyreSelectionActive = false;
 
             // ==== Rail seed (pit-system rebuild) ====

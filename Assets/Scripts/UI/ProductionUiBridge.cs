@@ -1087,14 +1087,14 @@ namespace LocalFormulaRacing
                     primaryActionLabel = careerRace ? "Continue Career" : "Race Again",
                 };
 
-                float winnerTime = results.Count > 0 ? results[0].totalTime + results[0].penaltiesSeconds : 0f;
                 for (int i = 0; i < results.Count; i++)
                 {
                     RaceResultEntry e = results[i];
                     bool dnf = !string.IsNullOrEmpty(e.penaltyReason) && e.penaltyReason.Contains("DNF");
                     float classifiedTime = e.totalTime + e.penaltiesSeconds;
-                    string gap = dnf ? "DNF"
-                        : (i == 0 ? FormatLapTime(classifiedTime) : "+" + (classifiedTime - winnerTime).ToString("0.0") + "s");
+                    string gap = i == 0 && !dnf && !e.disqualified
+                        ? (e.estimatedFinish ? "~" : "") + FormatLapTime(classifiedTime)
+                        : e.GapTo(results[0]);
                     TeamData team = data != null ? data.FindTeam(e.teamId) : null;
                     model.rows.Add(new ResultRowModel
                     {

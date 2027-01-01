@@ -12,6 +12,15 @@ namespace F1Game.Tests
     /// </summary>
     public class TyreStrategyRulesTests
     {
+        [Test]
+        public void MarginalWaterKeepsCurrentTyreFamily()
+        {
+            Assert.IsTrue(TyreStrategyRules.WantsRainTyres(.5f, false));
+            Assert.IsFalse(TyreStrategyRules.WantsRainTyres(.3f, false));
+            Assert.IsTrue(TyreStrategyRules.WantsRainTyres(.3f, true));
+            Assert.IsFalse(TyreStrategyRules.WantsRainTyres(.1f, true));
+        }
+
         const int Soft = 0, Medium = 1, Hard = 2;
 
         const float Cool = TyreStrategyRules.CoolTrackTempC;         // 15C
