@@ -1844,6 +1844,7 @@ namespace LocalFormulaRacing
                         trackName = raceEvent.displayName,
                         location = raceEvent.country,
                         lengthKm = TrackLengthKm(raceEvent.trackId),
+                        outline = CircuitOutline(raceEvent.trackId),
                         laps = settings != null ? settings.Current.laps : raceEvent.laps5,
                         weatherHint = string.IsNullOrEmpty(raceEvent.weatherProfile) ? "Variable" : raceEvent.weatherProfile,
                     });
@@ -1859,6 +1860,7 @@ namespace LocalFormulaRacing
                 trackName = "Aurora Park (Authored)",
                 location = "Fictional",
                 lengthKm = TrackLengthKm(F1Game.Track.ReferenceTrackGenerator.ReferenceTrackId),
+                outline = CircuitOutline(F1Game.Track.ReferenceTrackGenerator.ReferenceTrackId),
                 laps = settings != null ? settings.Current.laps : 5,
                 weatherHint = "Variable",
             });
@@ -1871,6 +1873,16 @@ namespace LocalFormulaRacing
         // read "0.0 km"). Computed once per track from the authored definition and
         // cached; the transient definition asset is destroyed straight after.
         static readonly Dictionary<string, float> trackLengthKmCache = new Dictionary<string, float>();
+
+        static readonly Dictionary<string, Vector2[]> outlines = new Dictionary<string, Vector2[]>();
+
+        internal static Vector2[] CircuitOutline(string trackId)
+        {
+            if (string.IsNullOrEmpty(trackId)) return null;
+            TrackLengthKm(trackId);
+            outlines.TryGetValue(trackId, out Vector2[] points);
+            return points;
+        }
 
         static float TrackLengthKm(string trackId)
         {
@@ -1890,8 +1902,21 @@ namespace LocalFormulaRacing
                 F1Game.Track.TrackDefinitionAsset definition = F1Game.Track.AuthoredCircuitCatalog.Generate(trackId);
                 if (definition != null)
                 {
-                    lengthKm = definition.ComputeLength() / 1000f;
-                    UnityEngine.Object.Destroy(definition);
+                    try
+                    {
+                        lengthKm = definition.ComputeLength() / 1000f;
+                        if (definition.spline != null && definition.spline.Count >= 3)
+                        {
+                            var points = new Vector2[definition.spline.Count];
+                            for (int i = 0; i < points.Length; i++)
+                            {
+                                Vector3 v = definition.spline[i].position;
+                                points[i] = new Vector2(v.x, v.z);
+                            }
+                            outlines[trackId] = points;
+                        }
+                    }
+                    finally { UnityEngine.Object.Destroy(definition); }
                 }
             }
             catch (Exception)

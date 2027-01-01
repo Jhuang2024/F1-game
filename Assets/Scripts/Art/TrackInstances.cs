@@ -52,31 +52,34 @@ namespace F1Game.Art
                 parts.Add(template, geometry);
             }
 
-            int x = Mathf.FloorToInt(position.x / CellSize);
-            int z = Mathf.FloorToInt(position.z / CellSize);
             Matrix4x4 world = Matrix4x4.TRS(position, rotation, Vector3.one);
             foreach (var part in geometry)
-            {
-                var key = (part.mesh, part.material, x, z);
-                if (!cells.TryGetValue(key, out Batch batch) || batch.matrices.Count == Capacity)
-                {
-                    batch = new Batch
-                    {
-                        mesh = part.mesh,
-                        parameters = new RenderParams(part.material)
-                        {
-                            shadowCastingMode = ShadowCastingMode.On,
-                            receiveShadows = true,
-                            lightProbeUsage = LightProbeUsage.BlendProbes,
-                            reflectionProbeUsage = ReflectionProbeUsage.Simple
-                        }
-                    };
-                    cells[key] = batch;
-                    batches.Add(batch);
-                }
-                batch.matrices.Add(world * part.local);
-            }
+                AddMesh(part.mesh, part.material, world * part.local);
             return geometry.Length != 0;
+        }
+
+        public void AddMesh(Mesh mesh, Material material, Matrix4x4 matrix)
+        {
+            int x = Mathf.FloorToInt(matrix.m03 / CellSize);
+            int z = Mathf.FloorToInt(matrix.m23 / CellSize);
+            var key = (mesh, material, x, z);
+            if (!cells.TryGetValue(key, out Batch batch) || batch.matrices.Count == Capacity)
+            {
+                batch = new Batch
+                {
+                    mesh = mesh,
+                    parameters = new RenderParams(material)
+                    {
+                        shadowCastingMode = ShadowCastingMode.On,
+                        receiveShadows = true,
+                        lightProbeUsage = LightProbeUsage.BlendProbes,
+                        reflectionProbeUsage = ReflectionProbeUsage.Simple
+                    }
+                };
+                cells[key] = batch;
+                batches.Add(batch);
+            }
+            batch.matrices.Add(matrix);
         }
 
         void LateUpdate()

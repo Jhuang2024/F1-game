@@ -19,6 +19,7 @@ namespace F1Game.UI.Screens
     [Serializable]
     public class TrackCardModel
     {
+        public UnityEngine.Vector2[] outline;
         public string eventId;
         public string trackName;
         public string location;

@@ -279,19 +279,37 @@ namespace F1Game.UI
 
         public static TrackSelectView BuildTrackSelect(Transform root)
         {
-            UiTheme theme = UiTheme.Active;
-            RectTransform content = ScreenScaffold(root, "Screen_TrackSelect", F1Game.Core.Localization.Get("screen.trackselect.title", "SELECT CIRCUIT"), out TMP_Text header);
+            RectTransform content = ScreenScaffold(root, "Screen_TrackSelect",
+                F1Game.Core.Localization.Get("screen.trackselect.title", "SELECT CIRCUIT"), out TMP_Text header);
+            header.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            content.anchorMin = new Vector2(.08f, 0f);
+            content.anchorMax = new Vector2(.92f, 1f);
+            content.sizeDelta = Vector2.zero;
+            var grid = CreateRect(content, "Circuits", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            grid.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1f;
+            var card = CreateButton(grid, "Circuit", ThemedButton.Variant.Secondary, "Track");
+            card.Label.alignment = TextAlignmentOptions.MidlineLeft;
+            card.Label.margin = new Vector4(8f, 0f, 16f, 0f);
+            card.Label.rectTransform.anchorMin = new Vector2(.25f, 0f);
+            card.Label.enableAutoSizing = true;
+            card.Label.fontSizeMin = 15f;
+            card.Label.fontSizeMax = 32f;
+            var map = CreateRect(card.transform, "Outline", Vector2.zero, new Vector2(.25f, 1f),
+                new Vector2(12, 8), new Vector2(-4, -8));
+            map.gameObject.AddComponent<CircuitTrace>().raycastTarget = false;
 
-            RectTransform listColumn = CreateLayoutColumn(content, "TrackList", theme.spacing.micro);
-            ThemedButton rowTemplate = CreateButton(listColumn, "Row_Template", ThemedButton.Variant.Secondary, "Track",
-                theme.components.buttonHeightCompact);
-            rowTemplate.Label.alignment = TextAlignmentOptions.MidlineLeft;
-            rowTemplate.Label.margin = new Vector4(theme.spacing.normal, 0f, theme.spacing.normal, 0f);
-
-            ThemedButton back = CreateButton(content, "Btn_Back", ThemedButton.Variant.Tertiary, "Back");
-
+            var footer = CreateRect(content, "Paging", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var bar = footer.gameObject.AddComponent<HorizontalLayoutGroup>();
+            bar.spacing = 16f;
+            bar.childForceExpandWidth = true;
+            bar.childControlWidth = bar.childControlHeight = true;
+            var back = CreateButton(footer, "Back", ThemedButton.Variant.Tertiary, "Back", 56);
+            var previous = CreateButton(footer, "Previous", ThemedButton.Variant.Secondary, "Previous", 56);
+            var page = CreateText(footer, "Page", TextStyle.Numeric, "1 / 1");
+            page.alignment = TextAlignmentOptions.Center;
+            var next = CreateButton(footer, "Next", ThemedButton.Variant.Secondary, "Next", 56);
             var view = content.parent.gameObject.AddComponent<TrackSelectView>();
-            view.Bind(header, listColumn, rowTemplate, back);
+            view.Bind(header, grid, card, back, previous, next, page);
             return view;
         }
 

@@ -12,7 +12,7 @@ namespace F1Game.Art
     /// built from). Called once from <c>TrackManager.Build</c> after the gameplay
     /// track is complete.
     ///
-    /// It applies the runtime asphalt material to the road, adjusts lighting
+    /// It adjusts lighting
     /// and spawns the trackside modules built by <see cref="ProceduralKit"/>
     /// along the centreline, including barriers, tyre stacks, catch fencing,
     /// kerbs, braking boards, gantry, marshal posts, camera/light towers,
@@ -30,15 +30,8 @@ namespace F1Game.Art
         string trackId;
         bool nightSession;
 
-        Material asphalt;
         TrackInstances instances;
-
-        void OnDestroy()
-        {
-            if (asphalt) Destroy(asphalt);
-        }
-
-        int barriers, kerbs, fences, structures, props;
+        int fences, structures, props;
 
         public static void Activate(Transform trackRoot, TrackRuntime runtime,
             TrackDefinitionAsset definition, string trackId, bool nightSession)
@@ -66,16 +59,6 @@ namespace F1Game.Art
 
         void Build()
         {
-            if (runtime != null && runtime.roadCollider != null)
-            {
-                var road = runtime.roadCollider.GetComponent<MeshRenderer>();
-                asphalt = RuntimeMaterialFactory.CreateRoad();
-                if (road && asphalt)
-                {
-                    road.sharedMaterial = asphalt;
-                    runtime.AssignRoadMaterial(asphalt);
-                }
-            }
             instances = gameObject.AddComponent<TrackInstances>();
             ApplyLightingNudge();
 
@@ -88,8 +71,7 @@ namespace F1Game.Art
             try
             {
                 Place();
-                Debug.Log($"[RuntimeArt] {trackId}: placed {barriers} barriers, {kerbs} kerbs, " +
-                          $"{fences} fences, {structures} structures");
+                Debug.Log($"[RuntimeArt] {trackId}: {fences} fences, {structures} structures, {props} props");
             }
             catch (Exception e)
             {
@@ -102,20 +84,11 @@ namespace F1Game.Art
             RuntimeCircuitProfile p = RuntimeProfileLibrary.Select(trackId, runtime.styleName);
             var rng = new System.Random(20240720 + p.seedOffset);
 
-            Transform barrierRoot = Child("Barriers");
-            Transform kerbRoot = Child("Kerbs");
             Transform fenceRoot = Child("Fencing");
             Transform structRoot = Child("Structures");
             Transform propRoot = Child("Props");
 
-            GameObject cornerBarrier = ProceduralKit.GetTemplate(BarrierProc(p.primaryBarrier));
-            GameObject straightBarrier = ProceduralKit.GetTemplate(BarrierProc(p.secondaryBarrier));
-            GameObject concrete = ProceduralKit.GetTemplate(ProceduralKit.Concrete);
-            GameObject tecpro = ProceduralKit.GetTemplate(ProceduralKit.Tecpro);
-            GameObject tyre = p.tyreStacks ? ProceduralKit.GetTemplate(ProceduralKit.TyreWall) : null;
             GameObject fence = ProceduralKit.GetTemplate(ProceduralKit.CatchFence);
-            GameObject kerb = ProceduralKit.GetTemplate(ProceduralKit.KerbPainted);
-            GameObject sausage = p.sausageKerbs ? ProceduralKit.GetTemplate(ProceduralKit.KerbSausage) : null;
             GameObject brakeBoard = ProceduralKit.GetTemplate(ProceduralKit.BrakingBoard);
             GameObject camera = ProceduralKit.GetTemplate(ProceduralKit.CameraTower);
             GameObject stand = p.grandstands ? ProceduralKit.GetTemplate(ProceduralKit.Grandstand) : null;
@@ -135,38 +108,8 @@ namespace F1Game.Art
             float pitSide = Mathf.Sign(runtime.PitLaneLateral == 0f ? 1f : runtime.PitLaneLateral);
             float pitStartN = Mathf.Clamp01(runtime.PitEntryRampStartNormalized - 0.03f);
 
-            // --- barriers and tyre stacks along both edges ---
-            for (float d = 0f; d < len; d += 6f)
-            {
-                runtime.SampleAtDistance(d, out Vector3 point, out Vector3 fwd, out Vector3 right);
-                float hw = runtime.HalfWidthAt(d);
-                float curv = Curvature(d);
-                bool straight = Mathf.Abs(curv) < 0.004f;
-                float n = d / len;
-                Quaternion rot = OrientAlong(fwd);
-
-                for (int s = -1; s <= 1; s += 2)
-                {
-                    if (Mathf.Sign(s) == pitSide && (n >= pitStartN || n <= 0.05f)) continue;
-                    Vector3 outward = right * s;
-                    Vector3 pos = point + outward * (hw + p.barrierMargin);
-                    GameObject b = (straight && p.concreteOnStraights) ? straightBarrier : cornerBarrier;
-                    // Cover the same six-metre interval with the shorter
-                    // concrete and energy-absorbing modules.
-                    int sections = b == concrete ? 2 : b == tecpro ? 6 : 1;
-                    for (int j = 0; j < sections; j++)
-                    {
-                        float shift = ((j + .5f) / sections - .5f) * 6f;
-                        if (Spawn(b, pos + fwd * shift, rot, barrierRoot)) barriers++;
-                    }
-
-                    bool inside = (curv > 0f && s < 0) || (curv < 0f && s > 0);
-                    if (tyre != null && Mathf.Abs(curv) > 0.02f && inside && ((int)(d / 6f) % 2 == 0))
-                        if (Spawn(tyre, pos + outward * 0.6f, rot, barrierRoot)) barriers++;
-                }
-            }
-
-            // Pitch matches the 4.8 m panel width.
+            // The solid barriers already have renderers. A second visual
+            // wall at a different offset hid runoff and pit openings.
             float fenceStep = SystemInfo.supportsInstancing ? 4.8f : 24f;
             for (float d = 0f; d < len; d += fenceStep)
             {
@@ -174,25 +117,12 @@ namespace F1Game.Art
                 for (int side = -1; side <= 1; side += 2)
                 {
                     if (Mathf.Sign(side) == pitSide && (d / len >= pitStartN || d / len <= .05f)) continue;
-                    Vector3 pos = point + right * side * (runtime.HalfWidthAt(d) + p.barrierMargin + 1.2f);
+                    Vector3 pos = point + right * side * (runtime.HalfWidthAt(d) + runtime.RunoffWidthMeters + 2.2f);
                     if (Spawn(fence, pos, OrientAlong(fwd), fenceRoot)) fences++;
                 }
             }
 
-            // --- kerbs through corners (inside edge) ---
-            for (float d = 0f; d < len; d += 4f)
-            {
-                float curv = Curvature(d);
-                if (Mathf.Abs(curv) < 0.008f) continue;
-                runtime.SampleAtDistance(d, out Vector3 point, out Vector3 fwd, out Vector3 right);
-                float hw = runtime.HalfWidthAt(d);
-                int s = curv > 0f ? -1 : 1;
-                Vector3 pos = point + right * s * (hw - 0.25f);
-                GameObject k = (sausage != null && Mathf.Abs(curv) > 0.03f && ((int)d % 8 == 0)) ? sausage : kerb;
-                if (Spawn(k, pos, OrientAlong(fwd), kerbRoot)) kerbs++;
-            }
-
-            // --- corners: braking boards + collect entries ---
+            // Brake boards at corner approaches.
             var corners = new List<float>();
             float prevC = 0f;
             for (float d = 0f; d < len; d += 5f)
@@ -301,13 +231,6 @@ namespace F1Game.Art
 
         // ---------------------------------------------------------------- helpers
 
-        static string BarrierProc(string key)
-        {
-            if (key == RuntimeArtLibrary.ConcreteBarrier) return ProceduralKit.Concrete;
-            if (key == RuntimeArtLibrary.TecproBarrier) return ProceduralKit.Tecpro;
-            return ProceduralKit.Armco;
-        }
-
         Vector3 GetForward(float d)
         {
             runtime.SampleAtDistance(d, out _, out Vector3 f, out _);
@@ -316,14 +239,7 @@ namespace F1Game.Art
 
         Vector3 NearestOutward(Vector3 worldPos)
         {
-            var cl = runtime.centerLine;
-            float best = float.MaxValue;
-            Vector3 nearest = cl.Count > 0 ? cl[0] : worldPos;
-            for (int i = 0; i < cl.Count; i += 2)
-            {
-                float dd = (cl[i] - worldPos).sqrMagnitude;
-                if (dd < best) { best = dd; nearest = cl[i]; }
-            }
+            Vector3 nearest = runtime.GetProgress(worldPos).nearestPoint;
             Vector3 o = worldPos - nearest; o.y = 0f;
             return o.sqrMagnitude < 1e-4f ? Vector3.forward : o.normalized;
         }

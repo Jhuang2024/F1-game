@@ -15,7 +15,8 @@ namespace LocalFormulaRacing
         public int CurrentSector { get; private set; }
         public bool CompletedRace { get; private set; }
         public float LastCrossingTime { get; private set; }
-        public float RaceDistanceLaps => awaitingRaceStartLine ? 0f : CompletedLaps + CurrentProgress.normalized;
+        public float RaceDistanceLaps => awaitingRaceStartLine ? 0f :
+            Mathf.Max(0, CompletedLaps + CurrentProgress.normalized - backwardCrossings);
 
         public void TakeChequeredFlag()
         {
@@ -39,6 +40,7 @@ namespace LocalFormulaRacing
         float previousNormalized;
         float referenceDistance;
         float progressDistanceOffset;
+        int backwardCrossings;
         float lapStartTime;
         float sectorStartTime;
         bool initialized;
@@ -103,6 +105,7 @@ namespace LocalFormulaRacing
             BestSector2Time = 0f;
             BestSector3Time = 0f;
             progressDistanceOffset = 0f;
+            backwardCrossings = 0;
             referenceDistance = 0f;
             lastCheckpointIndex = 0;
             checkpointsPassedThisLap = 0;
@@ -182,6 +185,7 @@ namespace LocalFormulaRacing
                 CurrentProgress = Track.GetProgressAtDistance(wrappedGridDistance, transform.position);
                 CurrentSector = CurrentProgress.sector;
 
+                backwardCrossings = 0;
                 progressDistanceOffset = -Track.length;
                 TotalProgressDistance = CurrentProgress.distance + progressDistanceOffset;
                 previousNormalized = CurrentProgress.normalized;
@@ -286,6 +290,21 @@ namespace LocalFormulaRacing
                 return;
             }
 
+            bool reverseCross = previousNormalized < .20f && CurrentProgress.normalized > .80f;
+            bool crossedStart = previousNormalized > .80f && CurrentProgress.normalized < .20f;
+            if (reverseCross || backwardCrossings > 0)
+            {
+                if (reverseCross) backwardCrossings++;
+                else if (crossedStart) backwardCrossings--;
+                CurrentLapInvalidated = true;
+                lastCheckpointIndex = CheckpointIndexFor(CurrentProgress.normalized);
+                TotalProgressDistance = (CompletedLaps - backwardCrossings) * Track.length +
+                    CurrentProgress.distance + progressDistanceOffset;
+                previousNormalized = CurrentProgress.normalized;
+                referenceDistance = CurrentProgress.distance;
+                return;
+            }
+
             UpdateCheckpoints();
 
             if (!sector1Timed && CrossedSectorLine(0.333f))
@@ -310,8 +329,6 @@ namespace LocalFormulaRacing
                 sawSectorThree = true;
             }
 
-            bool crossedStart = previousNormalized > 0.80f && CurrentProgress.normalized < 0.20f;
-            
             if (crossedStart)
             {
                 if (OutLapActive)
@@ -322,13 +339,11 @@ namespace LocalFormulaRacing
                 {
                     awaitingRaceStartLine = false;
                     progressDistanceOffset = 0f;
-                    lapStartTime = Time.time;
-                    sectorStartTime = Time.time;
+                    lapStartTime = sectorStartTime = CrossingTime();
                     sawSectorTwo = false;
                     sawSectorThree = false;
                     checkpointsPassedThisLap = 0;
-            sector1Timed = false;
-            sector2Timed = false;
+                    sector1Timed = sector2Timed = false;
                 }
                 else if (sawSectorTwo && sawSectorThree &&
                          checkpointsPassedThisLap >= MinimumCheckpointsForLap &&
@@ -338,39 +353,20 @@ namespace LocalFormulaRacing
                 }
                 else
                 {
-                    // Rejected crossing (failed the checkpoint/sector/min-time
-                    // guard, e.g. after a recovery or teleport). This used to fall
-                    // through and do NOTHING, which corrupted two things at once:
-                    //
-                    // (a) TotalProgressDistance is CompletedLaps*length + distance
-                    //     + offset. The car's distance has just wrapped from ~length
-                    //     to ~0 while CompletedLaps did not increment, so total
-                    //     progress dropped by a FULL LAP. SortRunningOrder sorts
-                    //     purely on that value, so the car instantly fell to the
-                    //     back as if lapped and never recovered for the rest of the
-                    //     race. Advancing the offset keeps it continuous - the car
-                    //     really did travel that distance; it just doesn't get a lap
-                    //     credited for it.
-                    //
-                    // (b) The lap and sector clocks kept running across the line, so
-                    //     the next completed lap posted roughly two laps' worth of
-                    //     time and its sector 1 was measured from the PREVIOUS lap's
-                    //     2/3 marker - the three splits no longer summed to the lap.
-                    //
-                    // The lap itself is still correctly not counted.
-                    progressDistanceOffset += Track.length;
-                    lapStartTime = Time.time;
-                    sectorStartTime = Time.time;
+                    // Crossing without a valid lap must never grant permanent
+                    // distance credit. Reset the clocks for a clean new attempt.
+                    progressDistanceOffset = 0f;
+                    lapStartTime = sectorStartTime = CrossingTime();
                     sawSectorTwo = false;
                     sawSectorThree = false;
                     CurrentLapInvalidated = false;
                     checkpointsPassedThisLap = 0;
-            sector1Timed = false;
-            sector2Timed = false;
+                    sector1Timed = sector2Timed = false;
                 }
             }
 
-            TotalProgressDistance = CompletedLaps * Track.length + CurrentProgress.distance + progressDistanceOffset;
+            TotalProgressDistance = CompletedRace ? CompletedLaps * Track.length :
+                CompletedLaps * Track.length + CurrentProgress.distance + progressDistanceOffset;
             previousNormalized = CurrentProgress.normalized;
             referenceDistance = CurrentProgress.distance;
         }
@@ -385,6 +381,13 @@ namespace LocalFormulaRacing
             return Mathf.Clamp(Track.length / 92f, 11f, 42f);
         }
 
+        float CrossingTime()
+        {
+            float travel = 1f - previousNormalized + CurrentProgress.normalized;
+            return Time.time - Time.deltaTime *
+                Mathf.Clamp01(CurrentProgress.normalized / Mathf.Max(.00001f, travel));
+        }
+
         void CompleteLap()
         {
             if (OutLapActive)
@@ -393,27 +396,21 @@ namespace LocalFormulaRacing
                 TimedLapStarted = true;
                 LastLapTime = 0f;
                 LastLapInvalidated = false;
-                lapStartTime = Time.time;
-                sectorStartTime = Time.time;
+                lapStartTime = sectorStartTime = CrossingTime();
                 sawSectorTwo = false;
                 sawSectorThree = false;
                 CurrentLapInvalidated = OutLapFinalCornerCut;
                 referenceDistance = CurrentProgress.distance;
                 checkpointsPassedThisLap = 0;
-            sector1Timed = false;
-            sector2Timed = false;
+                sector1Timed = sector2Timed = false;
                 return;
             }
 
-            CompleteSector(3);
-            // Estimate the crossing within this frame rather than awarding ties
-            // to whichever driver happens to be first in the participant list.
-            float travel = 1f - previousNormalized + CurrentProgress.normalized;
-            LastCrossingTime = Time.time - Time.deltaTime *
-                Mathf.Clamp01(CurrentProgress.normalized / Mathf.Max(.00001f, travel));
+            LastCrossingTime = CrossingTime();
+            CompleteSector(3, LastCrossingTime);
             CompletedLaps++;
             TotalProgressDistance = CompletedLaps * Track.length + CurrentProgress.distance + progressDistanceOffset;
-            LastLapTime = CurrentLapTime;
+            LastLapTime = LastCrossingTime - lapStartTime;
             LastLapInvalidated = CurrentLapInvalidated;
             if (!CurrentLapInvalidated)
             {
@@ -424,8 +421,8 @@ namespace LocalFormulaRacing
                 }
             }
 
-            lapStartTime = Time.time;
-            sectorStartTime = Time.time;
+            lapStartTime = LastCrossingTime;
+            sectorStartTime = LastCrossingTime;
             sawSectorTwo = false;
             sawSectorThree = false;
             CurrentLapInvalidated = false;
@@ -445,10 +442,11 @@ namespace LocalFormulaRacing
             return previousNormalized < normalizedLine && CurrentProgress.normalized >= normalizedLine;
         }
 
-        void CompleteSector(int sector)
+        void CompleteSector(int sector, float crossing = -1f)
         {
-            float sectorTime = Time.time - sectorStartTime;
-            sectorStartTime = Time.time;
+            float stamp = crossing >= 0f ? crossing : Time.time;
+            float sectorTime = stamp - sectorStartTime;
+            sectorStartTime = stamp;
             if (OutLapActive || !TimedLapStarted)
             {
                 return;

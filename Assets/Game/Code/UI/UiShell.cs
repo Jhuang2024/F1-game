@@ -259,7 +259,7 @@ namespace F1Game.UI
             {
                 // Always use the current layout for these two screens. Older local
                 // prefab bakes otherwise hide updates to the menu and telemetry.
-                if (id == MainMenuView.Id || id == HudRoot.Id) return factoryFallback(root);
+                if (id == MainMenuView.Id || id == TrackSelectView.Id || id == HudRoot.Id) return factoryFallback(root);
                 var prefab = Resources.Load<ScreenView>(prefabResourcePath);
                 if (prefab != null)
                 {

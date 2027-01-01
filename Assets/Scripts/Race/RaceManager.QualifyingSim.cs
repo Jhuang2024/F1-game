@@ -56,7 +56,7 @@ namespace LocalFormulaRacing
             raceWorld = new GameObject("Runtime simulated qualifying world");
             TrackManager trackManager = new GameObject("Track Manager").AddComponent<TrackManager>();
             trackManager.transform.SetParent(raceWorld.transform);
-            Track = trackManager.Build(eventData, false);
+            Track = trackManager.BuildLayout(eventData);
             SimpleAudioManager.SetRain(Track.weather == WeatherState.LightRain || Track.weather == WeatherState.HeavyRain);
 
             BuildSimulatedQualifyingField(playerName, playerTeamId);

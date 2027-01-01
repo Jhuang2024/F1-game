@@ -4767,32 +4767,6 @@ namespace LocalFormulaRacing
         }
 
         // ---------- track preview ----------
-        // A small visual "shape of the lap" widget for the track selection and
-        // track info screens, with pit entry/exit and tightest/highest-speed
-        // corner call-outs. It traces the REAL circuit outline: every calendar
-        // track has an authored, scene-independent spline in
-        // AuthoredCircuitCatalog (the same geometry TrackManager builds the race
-        // mesh from), so RealTrackLoopPoints reads that spline's plan-view
-        // (x,z) anchors and fits them into the map box - the widget is now the
-        // actual shape of the lap, not a seeded approximation. Only an
-        // unknown/unauthored id falls back to the old deterministic harmonic
-        // loop below. Tightest-corner/highest-speed markers are computed from
-        // the drawn loop's own curvature. The pit in/out markers still sit at a
-        // representative lap fraction (see below) rather than the exact metres-
-        // before-line boundary, so those two dots remain approximate.
-        const int TrackPreviewPointCount = 48;
-        // The real pit boundaries are fixed METRES before the line now (see
-        // TrackRuntime.PitCorridorStartLeadMetres / PitExitReleaseLeadMetres),
-        // so no single lap fraction is exact for every track; these preview
-        // markers use a representative fraction for a ~7km lap.
-        const float TrackPreviewPitEntryNormalized = 0.945f;
-        const float TrackPreviewPitExitNormalized = 0.99f;
-
-        // Builds the widget and returns its root RectTransform (caller
-        // positions/parents it like any other element). mapSize is the
-        // square map's edge length; a short color-keyed legend is placed to
-        // its right, so the whole widget's footprint is
-        // (mapSize + legend column) wide by mapSize tall.
         RectTransform BuildTrackPreview(Transform parent, CalendarEventData raceEvent, float mapSize)
         {
             const float legendColumnWidth = 128f;
@@ -4806,101 +4780,14 @@ namespace LocalFormulaRacing
             Image mapBackground = mapArea.gameObject.AddComponent<Image>();
             UiFactory.StyleRoundedSmall(mapBackground, new Color(0.02f, 0.03f, 0.045f, 0.92f));
 
-            string seedKey = raceEvent != null && !string.IsNullOrEmpty(raceEvent.trackId) ? raceEvent.trackId : "default_track";
+            Vector2[] points = ProductionUiBridge.CircuitOutline(raceEvent?.trackId);
+            RectTransform ribbon = UiFactory.CreateRect(mapArea, "Circuit", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var trace = ribbon.gameObject.AddComponent<F1Game.UI.CircuitTrace>();
+            trace.raycastTarget = false;
+            trace.SetLoop(points);
+            string legendText = points == null ? "No circuit map" :
+                "<color=#63DFEA>TRACK LAYOUT</color>\n<color=#FF543B>■</color>  Start / Finish";
 
-            // Real circuit outline: every calendar track has an authored spline
-            // (AuthoredCircuitCatalog), which is scene-independent geometry - the
-            // exact thing the old procedural-loop TODO was waiting for. Trace that
-            // so the preview is the ACTUAL shape of the lap, not a seeded scribble
-            // (per report - "the track trial UI shows just random shapes"). Only
-            // an unknown/unauthored id falls back to the deterministic loop below.
-            Vector2[] points = RealTrackLoopPoints(seedKey, mapSize);
-            if (points == null)
-            {
-                System.Random rng = new System.Random(seedKey.GetHashCode());
-                float centerX = mapSize * 0.5f;
-                float centerY = mapSize * 0.5f;
-                float baseRx = mapSize * 0.36f;
-                float baseRy = mapSize * 0.3f;
-                float amp1 = 0.10f + (float)rng.NextDouble() * 0.10f;
-                float amp2 = 0.06f + (float)rng.NextDouble() * 0.08f;
-                int harmonicOne = 2 + rng.Next(0, 2);
-                int harmonicTwo = 3 + rng.Next(0, 3);
-                float phase1 = (float)(rng.NextDouble() * Mathf.PI * 2.0);
-                float phase2 = (float)(rng.NextDouble() * Mathf.PI * 2.0);
-
-                points = new Vector2[TrackPreviewPointCount];
-                for (int i = 0; i < TrackPreviewPointCount; i++)
-                {
-                    float t = i / (float)TrackPreviewPointCount;
-                    float angle = t * Mathf.PI * 2f;
-                    float radiusScale = 1f + amp1 * Mathf.Sin(harmonicOne * angle + phase1) + amp2 * Mathf.Sin(harmonicTwo * angle + phase2);
-                    points[i] = new Vector2(centerX + Mathf.Cos(angle) * baseRx * radiusScale, centerY + Mathf.Sin(angle) * baseRy * radiusScale);
-                }
-            }
-
-            int pointCount = points.Length;
-
-            float[] cumulative = new float[pointCount + 1];
-            for (int i = 0; i < pointCount; i++)
-            {
-                Vector2 next = points[(i + 1) % pointCount];
-                cumulative[i + 1] = cumulative[i] + Vector2.Distance(points[i], next);
-            }
-
-            float totalLength = cumulative[pointCount];
-
-            // Ribbon.
-            for (int i = 0; i < pointCount; i++)
-            {
-                CreatePreviewDot(mapArea, points[i], 4f, new Color(0.2f, 0.72f, 1f, 0.55f));
-            }
-
-            // Start/finish.
-            CreatePreviewDot(mapArea, points[0], 8f, Color.white);
-
-            // Pit entry/exit - see the class comment above for accuracy notes.
-            Vector2 pitEntryPoint = SamplePreviewLoop(points, cumulative, totalLength, TrackPreviewPitEntryNormalized);
-            Vector2 pitExitPoint = SamplePreviewLoop(points, cumulative, totalLength, TrackPreviewPitExitNormalized);
-            CreatePreviewDot(mapArea, pitEntryPoint, 7f, UiFactory.AccentAmber);
-            CreatePreviewDot(mapArea, pitExitPoint, 7f, UiFactory.AccentAmber);
-
-            // Tightest / highest-speed corner, derived from this loop's own
-            // curvature rather than guessed from the track id.
-            int tightestIndex = 0;
-            float tightestAngle = -1f;
-            int fastestIndex = 0;
-            float fastestAngle = float.MaxValue;
-            for (int i = 0; i < pointCount; i++)
-            {
-                Vector2 previous = points[(i - 1 + pointCount) % pointCount];
-                Vector2 current = points[i];
-                Vector2 next = points[(i + 1) % pointCount];
-                Vector2 entryDirection = (current - previous).normalized;
-                Vector2 exitDirection = (next - current).normalized;
-                float turnAngle = Vector2.Angle(entryDirection, exitDirection);
-                if (turnAngle > tightestAngle)
-                {
-                    tightestAngle = turnAngle;
-                    tightestIndex = i;
-                }
-
-                if (turnAngle < fastestAngle)
-                {
-                    fastestAngle = turnAngle;
-                    fastestIndex = i;
-                }
-            }
-
-            CreatePreviewDot(mapArea, points[tightestIndex], 7f, UiFactory.AccentPurple);
-            CreatePreviewDot(mapArea, points[fastestIndex], 7f, UiFactory.AccentGreen);
-
-            string legendText =
-                ColorTag(Color.white, "●") + " Start / Finish\n" +
-                ColorTag(UiFactory.AccentAmber, "●") + " Pit In\n" +
-                ColorTag(UiFactory.AccentAmber, "●") + " Pit Out\n" +
-                ColorTag(UiFactory.AccentPurple, "●") + " Tightest Corner\n" +
-                ColorTag(UiFactory.AccentGreen, "●") + " Highest Speed";
             Text legend = UiFactory.CreateText(root, name + " legend", legendText, 13, UiFactory.TextMuted, TextAnchor.MiddleLeft);
             legend.verticalOverflow = VerticalWrapMode.Overflow;
             RectTransform legendRect = legend.GetComponent<RectTransform>();
@@ -4911,133 +4798,6 @@ namespace LocalFormulaRacing
             legendRect.offsetMax = new Vector2(mapSize + 8f + legendColumnWidth, 0f);
 
             return root;
-        }
-
-        // Cache of the real authored circuit outline per trackId, as map-local
-        // 2D points already fitted to a unit square (0..1). Built once per track
-        // from AuthoredCircuitCatalog's scene-independent spline; a null entry
-        // caches "this id has no authored geometry" so we don't regenerate it.
-        static readonly System.Collections.Generic.Dictionary<string, Vector2[]> realTrackLoopUnitCache =
-            new System.Collections.Generic.Dictionary<string, Vector2[]>();
-
-        // Real circuit outline for the preview, scaled into an mapSize box with a
-        // margin, or null when the track has no authored definition (caller draws
-        // its procedural fallback then). Uniform-scaled so the real aspect ratio
-        // is preserved, and centred in the box.
-        Vector2[] RealTrackLoopPoints(string trackId, float mapSize)
-        {
-            Vector2[] unit;
-            if (!realTrackLoopUnitCache.TryGetValue(trackId, out unit))
-            {
-                unit = BuildRealTrackLoopUnit(trackId);
-                realTrackLoopUnitCache[trackId] = unit;
-            }
-
-            if (unit == null)
-            {
-                return null;
-            }
-
-            float margin = mapSize * 0.12f;
-            float draw = mapSize - margin * 2f;
-            Vector2[] mapped = new Vector2[unit.Length];
-            for (int i = 0; i < unit.Length; i++)
-            {
-                mapped[i] = new Vector2(margin + unit[i].x * draw, margin + unit[i].y * draw);
-            }
-
-            return mapped;
-        }
-
-        static Vector2[] BuildRealTrackLoopUnit(string trackId)
-        {
-            if (string.IsNullOrEmpty(trackId) || !F1Game.Track.AuthoredCircuitCatalog.Contains(trackId))
-            {
-                return null;
-            }
-
-            F1Game.Track.TrackDefinitionAsset definition = F1Game.Track.AuthoredCircuitCatalog.Generate(trackId);
-            if (definition == null)
-            {
-                return null;
-            }
-
-            Vector2[] result = null;
-            if (definition.spline != null && definition.spline.Count >= 6)
-            {
-                int n = definition.spline.Count;
-                float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
-                Vector2[] raw = new Vector2[n];
-                for (int i = 0; i < n; i++)
-                {
-                    Vector3 p = definition.spline[i].position;
-                    raw[i] = new Vector2(p.x, p.z);
-                    if (p.x < minX) minX = p.x;
-                    if (p.x > maxX) maxX = p.x;
-                    if (p.z < minZ) minZ = p.z;
-                    if (p.z > maxZ) maxZ = p.z;
-                }
-
-                float spanX = Mathf.Max(1f, maxX - minX);
-                float spanZ = Mathf.Max(1f, maxZ - minZ);
-                float span = Mathf.Max(spanX, spanZ);
-                float offX = (span - spanX) * 0.5f;
-                float offZ = (span - spanZ) * 0.5f;
-                result = new Vector2[n];
-                for (int i = 0; i < n; i++)
-                {
-                    result[i] = new Vector2((raw[i].x - minX + offX) / span, (raw[i].y - minZ + offZ) / span);
-                }
-            }
-
-            // Generate() returns a fresh ScriptableObject instance; release it once
-            // the flat outline is extracted so previews don't leak assets.
-            UnityEngine.Object.Destroy(definition);
-            return result;
-        }
-
-        void CreatePreviewDot(Transform parent, Vector2 localPoint, float size, Color color)
-        {
-            RectTransform dot = UiFactory.CreateRect(parent, "Preview dot", Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero);
-            dot.pivot = new Vector2(0.5f, 0.5f);
-            dot.sizeDelta = new Vector2(size, size);
-            dot.anchorMin = new Vector2(0f, 1f);
-            dot.anchorMax = new Vector2(0f, 1f);
-            dot.anchoredPosition = new Vector2(localPoint.x, -localPoint.y);
-            Image image = dot.gameObject.AddComponent<Image>();
-            image.sprite = UiFactory.GlowSprite;
-            image.color = color;
-            image.raycastTarget = false;
-        }
-
-        // Linearly interpolates a point on the generated loop at the given
-        // normalized progress (0..1), matching how TrackRuntime.SampleAtDistance
-        // maps a normalized fraction of the real lap to a world point.
-        Vector2 SamplePreviewLoop(Vector2[] points, float[] cumulative, float totalLength, float normalized)
-        {
-            if (totalLength <= 0f || points.Length == 0)
-            {
-                return Vector2.zero;
-            }
-
-            float targetDistance = Mathf.Repeat(normalized, 1f) * totalLength;
-            for (int i = 0; i < points.Length; i++)
-            {
-                if (cumulative[i + 1] >= targetDistance)
-                {
-                    float segmentLength = cumulative[i + 1] - cumulative[i];
-                    float segmentT = segmentLength > 0.0001f ? (targetDistance - cumulative[i]) / segmentLength : 0f;
-                    Vector2 next = points[(i + 1) % points.Length];
-                    return Vector2.Lerp(points[i], next, segmentT);
-                }
-            }
-
-            return points[points.Length - 1];
-        }
-
-        static string ColorTag(Color color, string text)
-        {
-            return "<color=#" + ColorUtility.ToHtmlStringRGB(color) + ">" + text + "</color>";
         }
 
         // Heuristic layout traits by circuit family: enough for strategy flavor

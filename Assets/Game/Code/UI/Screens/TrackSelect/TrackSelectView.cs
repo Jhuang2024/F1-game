@@ -6,11 +6,6 @@ using UnityEngine;
 
 namespace F1Game.UI.Screens.TrackSelect
 {
-    /// <summary>
-    /// Quick-race track selection: scrollable list of track rows. Rows are
-    /// pooled ThemedButton entries created against the row template once and
-    /// re-bound on data changes, never destroyed per refresh.
-    /// </summary>
     public class TrackSelectView : ScreenView
     {
         public const string Id = "quick-race-track-select";
@@ -25,8 +20,20 @@ namespace F1Game.UI.Screens.TrackSelect
         public ThemedButton BackButton => backButton;
         public event System.Action<int> RowActivated;
 
-        public void Bind(TMP_Text headerText, RectTransform container, ThemedButton template, ThemedButton back)
+        const int PageSize = 6;
+        int page;
+        IReadOnlyList<TrackCardModel> tracks;
+        [SerializeField] ThemedButton previous, next;
+        [SerializeField] TMP_Text counter;
+
+        public void Bind(TMP_Text headerText, RectTransform container, ThemedButton template, ThemedButton back,
+            ThemedButton prevPage = null, ThemedButton nextPage = null, TMP_Text pageText = null)
         {
+            previous = prevPage;
+            next = nextPage;
+            counter = pageText;
+            if (previous != null) previous.Clicked += () => ShowPage(page - 1);
+            if (next != null) next.Clicked += () => ShowPage(page + 1);
             header = headerText;
             rowContainer = container;
             rowTemplate = template;
@@ -38,23 +45,32 @@ namespace F1Game.UI.Screens.TrackSelect
 
         public void Render(IReadOnlyList<TrackCardModel> tracks)
         {
-            EnsureRowCount(tracks.Count);
-            for (int i = 0; i < tracks.Count; i++)
+            this.tracks = tracks;
+            ShowPage(0);
+        }
+
+        void ShowPage(int requested)
+        {
+            if (tracks == null) return;
+            int pages = Mathf.Max(1, (tracks.Count + PageSize - 1) / PageSize);
+            page = Mathf.Clamp(requested, 0, pages - 1);
+            if (counter != null) counter.text = $"{page + 1:00}   /   {pages:00}";
+            if (previous != null) previous.interactable = page > 0;
+            if (next != null) next.interactable = page + 1 < pages;
+            int count = Mathf.Min(PageSize, tracks.Count - page * PageSize);
+            EnsureRowCount(count);
+            for (int i = 0; i < count; i++)
             {
-                TrackCardModel model = tracks[i];
+                TrackCardModel model = tracks[i + page * PageSize];
                 ThemedButton row = rows[i];
                 row.gameObject.SetActive(true);
-                // Omit the length segment when it is unknown rather than showing
-                // a bogus "0.0 km".
-                string lengthSegment = model.lengthKm > 0f
-                    ? string.Format("{0:0.0} km · ", model.lengthKm)
-                    : "";
-                row.SetText(string.Format(
-                    "{0}   <color=#9EA2AA>{1} · {2}{3} laps · {4}</color>",
-                    model.trackName, model.location, lengthSegment, model.laps, model.weatherHint));
+                var map = row.GetComponentInChildren<CircuitTrace>(true);
+                if (map != null) map.SetLoop(model.outline);
+                string length = model.lengthKm > 0f ? $"{model.lengthKm:0.000} km    " : "";
+                row.SetText($"<size=66%><color=#63DFEA>{model.location?.ToUpperInvariant()}</color></size>\n" +
+                    $"<b>{model.trackName}</b>\n<size=70%><color=#B6C5D8>{length}{model.laps} laps    {model.weatherHint}</color></size>");
             }
-
-            for (int i = tracks.Count; i < rows.Count; i++)
+            for (int i = count; i < rows.Count; i++)
             {
                 rows[i].gameObject.SetActive(false);
             }
@@ -71,7 +87,14 @@ namespace F1Game.UI.Screens.TrackSelect
             {
                 int index = rows.Count;
                 ThemedButton row = Instantiate(rowTemplate, rowContainer);
-                row.Clicked += () => RowActivated?.Invoke(index);
+                float x = (index % 2) * .5f;
+                float y = 1f - (index / 2) / 3f;
+                var rect = (RectTransform)row.transform;
+                rect.anchorMin = new Vector2(x, y - 1f / 3f);
+                rect.anchorMax = new Vector2(x + .5f, y);
+                rect.offsetMin = new Vector2(6, 6);
+                rect.offsetMax = new Vector2(-6, -6);
+                row.Clicked += () => RowActivated?.Invoke(page * PageSize + index);
                 rows.Add(row);
             }
         }

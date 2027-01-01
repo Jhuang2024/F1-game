@@ -974,7 +974,7 @@ namespace LocalFormulaRacing
             }
 
             IsOnRoad = Track == null || !IsOffTrackSlowdown;
-            IsOnKerb = Track != null && Track.IsOnKerb(transform.position);
+            IsOnKerb = Track != null && Track.IsOnKerb(progress);
             aiPitApproachNeutralize = !IsPlayerControlled && PitRequested && Track != null &&
                                       Track.IsInPitApproach(progress.normalized);
 
@@ -989,8 +989,7 @@ namespace LocalFormulaRacing
             float trackTemperatureC = Track != null ? Track.trackTemperatureC : F1Game.Race.Rules.TyreStrategyRules.StandardTrackTempC;
             Tyres.Tick(absoluteSpeedKph, assisted.brake, assisted.steer, assisted.throttle, slipEnergy * setupWearBias, Weather, CarData.tyreManagement, dt, trackTemperatureC);
             ApplyForces(assisted, absoluteSpeedKph, progress, dt);
-            ApplySteering(assisted, absoluteSpeedKph, dt);
-            StabilizeChassis(dt);
+            ApplySteering(assisted, absoluteSpeedKph, progress, dt);
 
             UpdateFuel(assisted, absoluteSpeedKph, progress, dt);
             pitCooldown = Mathf.Max(0f, pitCooldown - dt);
@@ -1506,7 +1505,16 @@ namespace LocalFormulaRacing
             // tyres lose proportionally more, so the compound (and rain-state)
             // grip actually reads through to the handling.
             float lateralGripForce = (5f + grip * 23f) * Mathf.Lerp(1.12f, 0.78f, UndersteerAmount);
-            body.AddForce(-lateralVelocity * lateralGripForce, ForceMode.Acceleration);
+            // Front/rear grip is finite even after an impact. The remaining
+            // tyre force goes to acceleration or braking, never both at full load.
+            float load = Mathf.Clamp01(speedMps * speedMps / 7200f);
+            float lateralLimit = Mathf.Max(2f, (17f + 30f * load) * grip);
+            float lateralDemand = Mathf.Min(lateralGripForce, 1f / dt) * lateralVelocity.magnitude;
+            float brakeDemand = Mathf.Clamp01(activeCommand.brake);
+            float lateralFraction = Mathf.Min(lateralDemand / lateralLimit,
+                Mathf.Sqrt(1f - .72f * brakeDemand * brakeDemand));
+            body.AddForce(-lateralVelocity.normalized * (lateralFraction * lateralLimit), ForceMode.Acceleration);
+            float longitudinalShare = Mathf.Sqrt(Mathf.Max(0f, 1f - lateralFraction * lateralFraction));
 
             float accelerationStat = StatLerp(11.4f, 20.4f, CarData.acceleration);
             float engineStat = StatLerp(0.96f, 1.24f, CarData.enginePower);
@@ -1894,7 +1902,7 @@ namespace LocalFormulaRacing
             // margin and gives a smooth asymptotic approach to v-max.
             float limiterWindow = speedCapEngaged ? 11f / 3.6f : 3f;
             float speedLimiter = Mathf.Clamp01((topSpeed + limiterWindow - forwardSpeed) / limiterWindow);
-            if (!IsHeldInPit && activeCommand.throttle > 0.01f && speedLimiter > 0.01f)
+            if (!IsHeldInPit && !activeCommand.reverseAssist && activeCommand.throttle > 0.01f && speedLimiter > 0.01f)
             {
                 float driveAcceleration = accelerationStat *
                                           engineStat *
@@ -1937,12 +1945,10 @@ namespace LocalFormulaRacing
                     + playerTopSpeedBoost
                     + aiTopSpeedBoost
                     + statTopSpeedBoost;
-                body.AddForce(transform.forward * activeCommand.throttle * speedLimiter * thrust * starvationPower, ForceMode.Acceleration);
-                if (activeCommand.brake < 0.05f && !IsOffTrackSlowdown && forwardSpeedKph < TargetTopSpeedKph - 6f)
-                {
-                    float pullThrough = Mathf.Lerp(5.6f, 2.0f, speedRatio) * activeCommand.throttle * speedLimiter;
-                    body.AddForce(transform.forward * pullThrough, ForceMode.Acceleration);
-                }
+                float driveLimit = (14.5f + 13f * load) * Mathf.Max(.08f, grip) * longitudinalShare;
+                float engineDemand = thrust * activeCommand.throttle * speedLimiter * starvationPower;
+                float drive = Mathf.Min(driveLimit, engineDemand) * (1f - brakeDemand);
+                body.AddForce(transform.forward * drive, ForceMode.Acceleration);
             }
             else if (IsHeldInPit)
             {
@@ -1971,28 +1977,13 @@ namespace LocalFormulaRacing
                 }
 
                 float brakeInput = IsHeldInPit ? 1f : BrakeResponse(activeCommand.brake);
-                if (forwardSpeed > 2f)
-                {
-                    body.AddForce(-transform.forward * brakeInput * brakeStat, ForceMode.Acceleration);
-                }
-                else if (forwardSpeed < -2f)
-                {
-                    body.AddForce(transform.forward * brakeInput * brakeStat, ForceMode.Acceleration);
-                }
-                else
-                {
-                    body.AddForce(-transform.forward * brakeInput * 8f, ForceMode.Acceleration);
-                }
-
-                if (speedMps > 5f)
-                {
-                    body.AddForce(-body.velocity.normalized * brakeInput * brakeStat * 0.18f, ForceMode.Acceleration);
-                }
+                // Brakes oppose rolling direction. Never apply more impulse
+                // than needed to stop, including when backing down a slope.
+                float limit = (19f + 36f * load) * Mathf.Max(.08f, grip) * longitudinalShare;
+                float deceleration = Mathf.Min(Mathf.Min(brakeInput * brakeStat, limit), Mathf.Abs(forwardSpeed) / dt);
+                body.AddForce(-transform.forward * (Mathf.Sign(forwardSpeed) * deceleration), ForceMode.Acceleration);
             }
 
-            // Aero coefficients and formulas are AeroModel's (F1Game.Race.Physics);
-            // this block only applies the car's live modifiers - efficiency stat,
-            // gear, damage and the slipstream tow - to the base coefficient.
             float dragCoefficient = AeroModel.DrsClosedDragCoefficient;
             dragCoefficient *= StatLerp(1.1f, 0.84f, CarData.aeroEfficiency);
             dragCoefficient *= Mathf.Lerp(1.02f, 0.88f, Mathf.InverseLerp(1, GearCount, CurrentGear));
@@ -2038,39 +2029,30 @@ namespace LocalFormulaRacing
             }
         }
 
-        void ApplySteering(VehicleCommand activeCommand, float speedKph, float dt)
+        void ApplySteering(VehicleCommand activeCommand, float speedKph, TrackProgress progress, float dt)
         {
+            float speed = Vector3.Dot(body.velocity, transform.forward);
             float turnRate = MaxYawRateDegPerSec(speedKph) * CorneringRotationFactor;
-            turnRate *= Mathf.Lerp(1.04f, 0.72f, UndersteerAmount);
-            float steerAmount = activeCommand.steer * turnRate * dt;
-            if (Mathf.Abs(steerAmount) > 0.0001f)
+            turnRate *= Mathf.Lerp(1.04f, .72f, UndersteerAmount);
+            // Kinematic steering stop at low speed (2.84 m wheelbase, 29 degrees
+            // of lock). In reverse, the same lock turns the nose the other way.
+            float lockRate = Mathf.Abs(speed) * .5543f / 2.84f * Mathf.Rad2Deg;
+            float steer = activeCommand.steer * Mathf.Min(turnRate, lockRate) * Mathf.Sign(speed);
+            Quaternion steered = Quaternion.AngleAxis(steer * dt, Vector3.up) * body.rotation;
+            Vector3 normal = Vector3.up;
+            if (Track != null && !IsPitGuided && !PitLimiterActive && progress.forward.sqrMagnitude > .5f)
             {
-                body.MoveRotation(body.rotation * Quaternion.Euler(0f, steerAmount, 0f));
+                Vector3 right = Vector3.Cross(Vector3.up, progress.forward);
+                normal = Vector3.Cross(progress.forward, right).normalized;
             }
+            // One MoveRotation per tick. A second upright correction used to
+            // replace the steering target and forcibly teleport cars in height.
+            Vector3 forward = Vector3.ProjectOnPlane(steered * Vector3.forward, normal);
+            if (forward.sqrMagnitude > .0001f)
+                steered = Quaternion.Slerp(steered, Quaternion.LookRotation(forward, normal), 1f - Mathf.Exp(-dt * 8f));
+            body.MoveRotation(steered);
         }
 
-        // The car's maximum yaw rate at a given speed - the single authority
-        // both ApplySteering (above) and the AI's corner-speed targets consume,
-        // so targeted speed and achievable rotation can never diverge again
-        // (every historical wall-crash/crawl regression in this area came from
-        // the AI floor table and this envelope being hand-matched separately).
-        //
-        // Corner-speed realism pass (per report - "the tracks are way too
-        // easy... a lot of turns where i can go flat out, i rarely have to
-        // switch to anything but 8th gear"): the previous envelope granted the
-        // lateral equivalent of ~13-16g (300 kph could rotate a 43m radius),
-        // so nearly every corner on the calendar was flat-out and gears 2-6
-        // never happened outside a hairpin. Both taper segments cut hard so
-        // the implied lateral grip lands in a real F1-like ~4-5.5g band:
-        //   ~70 kph holds ~10m (hairpins, 2nd gear)
-        //   ~130 kph holds ~30m (very tight, 3rd)
-        //   ~200 kph holds ~57m (slow, 5th)
-        //   ~250 kph holds ~87m (medium, 6th)
-        //   ~300 kph holds ~140m (fast, 7th)
-        //   ~340 kph holds ~170m+ (only genuine kinks stay flat)
-        // The AI's apex targets are re-derived from this same function (see
-        // MaxCorneringSpeedKph below), so the whole field brakes for what the
-        // physics can actually rotate.
         public float MaxYawRateDegPerSec(float speedKph)
         {
             // The speed-dependent curves live in EnvelopeSpeedShape below (the
@@ -2215,25 +2197,6 @@ namespace LocalFormulaRacing
             }
 
             return speedKph;
-        }
-
-        void StabilizeChassis(float dt)
-        {
-            Vector3 euler = transform.eulerAngles;
-            Quaternion target = Quaternion.Euler(0f, euler.y, 0f);
-            body.MoveRotation(Quaternion.Slerp(body.rotation, target, dt * 5f));
-            Vector3 position = body.position;
-            float targetRideHeight = 0.42f;
-            if (Track != null)
-            {
-                targetRideHeight = Track.GetProgress(position).nearestPoint.y + 0.42f;
-            }
-
-            if (position.y < targetRideHeight - 0.1f || position.y > targetRideHeight + 0.35f)
-            {
-                position.y = Mathf.Lerp(position.y, targetRideHeight, dt * 8f);
-                body.position = position;
-            }
         }
 
         void UpdateGear(float speedKph)

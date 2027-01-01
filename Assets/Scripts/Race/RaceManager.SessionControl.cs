@@ -47,6 +47,7 @@ namespace LocalFormulaRacing
 
         public void CleanupRaceWorld()
         {
+            CancelSessionBuild();
             // Restore the gameplay camera + any frozen time BEFORE the world is torn
             // down (the director is a child of raceWorld and is destroyed with it).
             TeardownCinematicDirector();

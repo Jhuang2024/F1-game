@@ -157,11 +157,102 @@ namespace LocalFormulaRacing
                 ui.Clear();
             }
 
-            if (raceWorld != null)
+            CancelSessionBuild();
+            if (raceWorld)
             {
+                TeardownCinematicDirector();
+                raceWorld.SetActive(false);
                 Destroy(raceWorld);
             }
+            TrackQueryProvider.Clear();
+            State = null;
+            Track = null;
+            PlayerParticipant = null;
+            IsRaceFinished = true;
+            sessionBuild = StartCoroutine(LoadGrid(eventData, playerName, playerTeamId, careerRace, session));
+        }
 
+        Coroutine sessionBuild;
+        GameObject loadingScreen;
+
+        void CancelSessionBuild()
+        {
+            if (sessionBuild != null) StopCoroutine(sessionBuild);
+            sessionBuild = null;
+            if (loadingScreen) Destroy(loadingScreen);
+            loadingScreen = null;
+        }
+
+        System.Collections.IEnumerator LoadGrid(CalendarEventData eventData, string playerName,
+            string playerTeamId, bool careerRace, RaceWeekendSession session)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var canvas = UiFactory.CreateCanvas("Grid loading");
+            canvas.sortingOrder = 31000;
+            loadingScreen = canvas.gameObject;
+            var panel = UiFactory.CreatePanel(canvas.transform, "Loading", new Color(.022f,.033f,.055f));
+            F1Game.UI.StudioBackdrop.Mount(panel);
+            var track = UiFactory.CreateText(panel, "Event", eventData?.displayName ?? "Race weekend",
+                54, Color.white, TextAnchor.MiddleLeft);
+            track.rectTransform.anchoredPosition = new Vector2(96,-395);
+            track.rectTransform.sizeDelta = new Vector2(580,116);
+            track.resizeTextForBestFit = true;
+            track.resizeTextMinSize = 28;
+            track.resizeTextMaxSize = 54;
+            var stage = UiFactory.CreateText(panel, "Stage", "", 25, UiFactory.TextMuted, TextAnchor.MiddleLeft);
+            stage.rectTransform.anchoredPosition = new Vector2(96,-542);
+            stage.rectTransform.sizeDelta = new Vector2(625,55);
+            var bar = UiFactory.CreateBand(panel, "Progress", new Vector2(.05f,.075f), new Vector2(.95f,.075f),
+                Vector2.zero, new Vector2(0,6), new Color(.1f,.14f,.19f));
+            var fill = UiFactory.CreateBand(bar, "Completed", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiFactory.Accent);
+            var names = new[] { "Preparing circuit", "Laying asphalt", "Building pit lane and barriers",
+                "Placing trackside scenery", "Checking track clearances", "Preparing the grid" };
+            TrackManager builder = null;
+            var timings = new System.Text.StringBuilder("[GridLoad]");
+            for (int i = 0; i < names.Length; i++)
+            {
+                stage.text = $"0{i+1}  /  06     {names[i]}";
+                fill.anchorMax = new Vector2((i + .5f) / names.Length, 1);
+                yield return null;
+                long start = watch.ElapsedMilliseconds;
+                bool failed = false;
+                try
+                {
+                    switch (i)
+                    {
+                        case 0: builder = PrepareWorld(eventData, session); break;
+                        case 1: builder.BuildSurface(); break;
+                        case 2: builder.BuildStructures(); break;
+                        case 3: builder.BuildEnvironment(Settings.Current.racingLineAssist); break;
+                        case 4: builder.FinishTrack(); break;
+                        case 5:
+                            Track = builder.Runtime;
+                            IsRaceFinished = false;
+                            FinishGrid(playerName, playerTeamId, careerRace, session);
+                            break;
+                    }
+                }
+                catch (System.Exception error)
+                {
+                    Debug.LogException(error);
+                    sessionBuild = null;
+                    CleanupRaceWorld();
+                    ProductionSessionUi.EndSession();
+                    GetComponent<GameBootstrap>()?.ShowMainMenu();
+                    SimpleAudioManager.SetRaceAmbience(false);
+                    failed = true;
+                }
+                if (failed) yield break;
+                timings.Append(" ").Append(names[i]).Append("=").Append(watch.ElapsedMilliseconds - start).Append("ms");
+            }
+            Debug.Log(timings.Append(" total=").Append(watch.ElapsedMilliseconds).Append("ms").ToString());
+            Destroy(loadingScreen);
+            loadingScreen = null;
+            sessionBuild = null;
+        }
+
+        TrackManager PrepareWorld(CalendarEventData eventData, RaceWeekendSession session)
+        {
             raceWorld = new GameObject("Runtime race world");
             CreateLighting();
 
@@ -175,7 +266,12 @@ namespace LocalFormulaRacing
             // Time trials always run dry: hot-lap times only mean anything under
             // repeatable conditions, so the event's wet/mixed forecast is ignored.
             trackManager.forceDryWeather = IsTimeTrial;
-            Track = trackManager.Build(eventData, Settings.Current.racingLineAssist);
+            trackManager.BuildLayout(eventData);
+            return trackManager;
+        }
+
+        void FinishGrid(string playerName, string playerTeamId, bool careerRace, RaceWeekendSession session)
+        {
             optics.Initialize(Track.roadCollider, nightGrade);
             if (nightGrade || twilightGrade) optics.SetFloodlights(Track.floodlightHeads);
             bool wetStart = Track.weather == WeatherState.LightRain || Track.weather == WeatherState.HeavyRain;

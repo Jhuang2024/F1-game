@@ -594,6 +594,7 @@ namespace LocalFormulaRacing
             }
         }
 
+        internal Material paintFilm;
         float waterFilm;
         public void ApplyWaterFilm(float wetness)
         {
@@ -617,6 +618,11 @@ namespace LocalFormulaRacing
             Color tint = Color.Lerp(roadBaseColor, darker, clamped) * Mathf.Lerp(1f, .72f, waterFilm);
             tint.a = roadBaseColor.a;
             roadMaterial.color = tint;
+            if (paintFilm)
+            {
+                paintFilm.SetFloat("_Rubber", clamped);
+                paintFilm.SetFloat("_Water", waterFilm);
+            }
         }
 
         // state ordinals match RaceManager.RaceControlState: 0=Green, 1=YellowSector,
@@ -631,8 +637,34 @@ namespace LocalFormulaRacing
             }
         }
 
+        // Contiguous spans give a compact bounding tree and naturally include
+        // the closing segment. Store bounds in world metres. Their distances
+        // are lower bounds on the height- and continuity-weighted score.
+        Bounds[] segmentBounds;
+        const int LeafSize = 8;
+
+        Bounds IndexSpan(int node, int lo, int hi)
+        {
+            Bounds box;
+            if (hi - lo <= LeafSize)
+            {
+                box = new Bounds(centerLine[lo], Vector3.zero);
+                for (int i = lo + 1; i <= hi; i++)
+                    box.Encapsulate(centerLine[i % centerLine.Count]);
+            }
+            else
+            {
+                int mid = (lo + hi) / 2;
+                box = IndexSpan(2 * node, lo, mid);
+                box.Encapsulate(IndexSpan(2 * node + 1, mid, hi));
+            }
+            segmentBounds[node] = box;
+            return box;
+        }
+
         public void RecalculateDistances()
         {
+            segmentBounds = null;
             cumulativeDistances.Clear();
             cumulativeDistances.Add(0f);
             length = 0f;
@@ -642,6 +674,12 @@ namespace LocalFormulaRacing
                 Vector3 next = centerLine[(i + 1) % centerLine.Count];
                 length += Vector3.Distance(current, next);
                 cumulativeDistances.Add(length);
+            }
+            if (centerLine.Count > LeafSize)
+            {
+                int leaves = Mathf.NextPowerOfTwo((centerLine.Count + LeafSize - 1) / LeafSize);
+                segmentBounds = new Bounds[2 * leaves];
+                IndexSpan(1, 0, centerLine.Count);
             }
         }
 
@@ -724,6 +762,7 @@ namespace LocalFormulaRacing
         {
             TrackProgress progress = new TrackProgress();
             float bestScore = float.MaxValue;
+            int bestIndex = int.MaxValue;
             int n = centerLine.Count;
             if (n < 2)
             {
@@ -735,7 +774,7 @@ namespace LocalFormulaRacing
                 Vector3 a = centerLine[i];
                 Vector3 b = centerLine[(i + 1) % n];
                 Vector3 segment = b - a;
-                float t = Vector3.Dot(worldPosition - a, segment) / Mathf.Max(1f, segment.sqrMagnitude);
+                float t = Vector3.Dot(worldPosition - a, segment) / Mathf.Max(.000001f, segment.sqrMagnitude);
                 t = Mathf.Clamp01(t);
                 Vector3 candidate = a + segment * t;
                 Vector3 diff = worldPosition - candidate;
@@ -750,9 +789,10 @@ namespace LocalFormulaRacing
                     score += delta * delta * 0.08f;
                 }
 
-                if (score < bestScore)
+                if (score < bestScore || (score == bestScore && i < bestIndex))
                 {
                     bestScore = score;
+                    bestIndex = i;
                     Vector3 forward = segment.normalized;
                     Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
                     Vector3 flatDiff = new Vector3(diff.x, 0f, diff.z);
@@ -765,76 +805,29 @@ namespace LocalFormulaRacing
                     progress.sector = progress.normalized < 0.333f ? 1 : (progress.normalized < 0.666f ? 2 : 3);
                 }
             }
-
-            // Small lines: the original full scan is already cheap and exact.
-            if (n < 128)
+            void Search(int node, int lo, int hi)
             {
-                for (int i = 0; i < n; i++)
+                if (hi - lo <= LeafSize || segmentBounds == null)
                 {
-                    ScanSegment(i);
+                    for (int i = lo; i < hi; i++) ScanSegment(i);
+                    return;
                 }
-
-                return progress;
-            }
-
-            // Coarse-to-fine (build-freeze fix): at the subdivided ~730-point
-            // resolution a full per-call scan multiplied across thousands of
-            // placement/validation calls (and every car every frame) froze the
-            // build. A strided coarse pass keeps the best THREE candidate
-            // regions - three, not one, so near a flyover crossing both decks
-            // (and one spare) always reach the exact refine stage - then the
-            // full-precision scoring (including the continuity penalty) runs
-            // only inside those windows.
-            int stride = Mathf.Max(2, n / 128);
-            int c0 = -1, c1 = -1, c2 = -1;
-            float s0 = float.MaxValue, s1 = float.MaxValue, s2 = float.MaxValue;
-            for (int i = 0; i < n; i += stride)
-            {
-                Vector3 a = centerLine[i];
-                Vector3 b = centerLine[(i + 1) % n];
-                Vector3 segment = b - a;
-                float t = Mathf.Clamp01(Vector3.Dot(worldPosition - a, segment) / Mathf.Max(1f, segment.sqrMagnitude));
-                Vector3 diff = worldPosition - (a + segment * t);
-                float score = new Vector3(diff.x, diff.y * 3.5f, diff.z).sqrMagnitude;
-                if (score < s0)
+                int left = node * 2, mid = (lo + hi) / 2;
+                float a = segmentBounds[left].SqrDistance(worldPosition);
+                float b = segmentBounds[left + 1].SqrDistance(worldPosition);
+                if (a <= b)
                 {
-                    s2 = s1; c2 = c1;
-                    s1 = s0; c1 = c0;
-                    s0 = score; c0 = i;
+                    if (a <= bestScore) Search(left, lo, mid);
+                    if (b <= bestScore) Search(left + 1, mid, hi);
                 }
-                else if (score < s1)
+                else
                 {
-                    s2 = s1; c2 = c1;
-                    s1 = score; c1 = i;
-                }
-                else if (score < s2)
-                {
-                    s2 = score; c2 = i;
+                    if (b <= bestScore) Search(left + 1, mid, hi);
+                    if (a <= bestScore) Search(left, lo, mid);
                 }
             }
 
-            int window = stride + 2;
-            for (int k = c0 - window; k <= c0 + window; k++)
-            {
-                ScanSegment(((k % n) + n) % n);
-            }
-
-            if (c1 >= 0)
-            {
-                for (int k = c1 - window; k <= c1 + window; k++)
-                {
-                    ScanSegment(((k % n) + n) % n);
-                }
-            }
-
-            if (c2 >= 0)
-            {
-                for (int k = c2 - window; k <= c2 + window; k++)
-                {
-                    ScanSegment(((k % n) + n) % n);
-                }
-            }
-
+            Search(1, 0, n);
             return progress;
         }
 
@@ -870,32 +863,20 @@ namespace LocalFormulaRacing
             return Mathf.Abs(progress.lateralDistance) <= HalfWidthAt(progress.distance);
         }
 
-        // The painted kerb occupies roughly the outermost this-many metres of road.
-        // Derived from where BuildKerbs actually puts the blocks: centred at
-        // (localHalfWidth - 0.75) with a ~1.15m block width, i.e. spanning about
-        // [halfWidth - 1.33, halfWidth - 0.18].
-        public const float KerbBandWidthMeters = 1.5f;
+        public const float KerbBandWidthMeters = 1.35f;
+        sbyte[] kerbs;
 
-        public bool IsOnKerb(Vector3 worldPosition)
+        public void SetKerbProfile(sbyte[] profile) => kerbs = profile;
+
+        public bool IsOnKerb(Vector3 position) => IsOnKerb(GetProgress(position));
+
+        public bool IsOnKerb(TrackProgress progress)
         {
-            TrackProgress progress = GetProgress(worldPosition);
-            float lateral = Mathf.Abs(progress.lateralDistance);
-            float halfWidth = HalfWidthAt(progress.distance);
-            // The inner edge of the kerb is measured from the LOCAL road edge, not
-            // from the lap-constant kerbStart scalar.
-            //
-            // kerbStart is a single number for the whole circuit, but HalfWidthAt
-            // varies from a 7m floor to ~1.45x the base after the procedural width
-            // profile - so on a typical authored circuit (kerbStart 5.83, half-width
-            // up to 14.37) the old test reported "on kerb" across ~7m of perfectly
-            // clean tarmac in the wide sections, applying a grip penalty, an
-            // oscillating lateral force, sparks, camera shake and scrub audio to a
-            // car nowhere near a kerb; while in narrow sections (half-width 7) the
-            // band started outside the road entirely and riding the real kerb did
-            // nothing at all. kerbStart is still used for barrier standoff limits,
-            // where a lap-constant value is appropriate.
-            float kerbInner = Mathf.Max(0f, halfWidth - KerbBandWidthMeters);
-            return lateral >= kerbInner && lateral <= halfWidth + 1.3f;
+            if (kerbs == null || kerbs.Length == 0 || length <= 0) return false;
+            int i = Mathf.RoundToInt(progress.normalized * kerbs.Length) % kerbs.Length;
+            if (kerbs[i] * progress.lateralDistance <= 0) return false;
+            float inset = HalfWidthAt(progress.distance) - Mathf.Abs(progress.lateralDistance);
+            return inset >= 0 && inset < KerbBandWidthMeters;
         }
 
         public bool IsInDrsZone(float normalizedProgress)
@@ -1521,12 +1502,9 @@ namespace LocalFormulaRacing
         // between consecutive centerline segments) rather than inventing a new
         // classification, so "hairpin" means the same thing everywhere in the file.
         public const float HairpinCornerAngleThreshold = 55f;
-        // Speed-rebalance pass: scaled with the wider base roadHalfWidth (both by
-        // the same ~1.25x) so a hairpin's extra bonus stays proportional, and the
-        // ease-in distance widened too so the now-faster cars get a more gradual
-        // width transition instead of a sharper one at the same old blend length.
-        // Round 2: stacked another 25% to match the further roadHalfWidth increase.
-        public const float HairpinExtraHalfWidth = 7f;
+        // Keep the approach within a lane of the corner width. Seven extra
+        // metres on EACH side used to nearly double the paved surface.
+        public const float HairpinExtraHalfWidth = 1.65f;
         public const float HairpinBlendDistance = 37.5f;
 
         readonly List<float> hairpinCenters = new List<float>();
@@ -2453,7 +2431,6 @@ namespace LocalFormulaRacing
         // kerb-paint alternative for coastal/technical circuits, and a canvas tone
         // for temporary bleacher sun-shades - each distinct from the nearest existing
         // material rather than reusing a near-match.
-        Material rubberSheenMaterial;
         Material tyreMarbleMaterialLight;
         Material kerbMaterialBlue;
         Material bleacherCanvasMaterial;
@@ -2464,6 +2441,18 @@ namespace LocalFormulaRacing
         // distinct from both the clean barrierMaterial/armcoMaterial finish and the
         // rubberMaterial the surface-detail passes already use.
         Material barrierWeatherMaterial;
+        Material markingMaterial;
+        Material runoffMaterial;
+        void OnDestroy()
+        {
+            if (markingMaterial) Destroy(markingMaterial);
+            if (roadMaterial) Destroy(roadMaterial);
+            if (runoffMaterial) Destroy(runoffMaterial);
+        }
+
+        // Opt in for track authoring. Safety repairs always run in normal play.
+        public bool fullDiagnostics;
+        CalendarEventData buildEvent;
 
         public TrackRuntime Build(CalendarEventData eventData)
         {
@@ -2472,34 +2461,34 @@ namespace LocalFormulaRacing
 
         public TrackRuntime Build(CalendarEventData eventData, bool showRacingLine)
         {
+            BuildLayout(eventData);
+            BuildSurface();
+            BuildStructures();
+            BuildEnvironment(showRacingLine);
+            FinishTrack();
+            return Runtime;
+        }
+
+        public TrackRuntime BuildLayout(CalendarEventData eventData)
+        {
             ClearChildren();
             LastReport = new TrackValidationReport
             {
                 trackName = eventData != null ? eventData.displayName : "Prototype GP"
             };
+            buildEvent = eventData;
             Runtime = CreateLayout(eventData);
-            // Vary the road width per track and per section - the hand-authored
-            // layouts otherwise all run at one flat width. Runs before the road
-            // mesh, racing line and barriers below, which all sample HalfWidthAt.
-            Runtime.GenerateProceduralWidthProfile();
-            // Must run AFTER the widths are FINAL, and the procedural profile above
-            // is the last thing that changes them - it REPLACES authoredHalfWidthProfile
-            // wholesale. This call used to sit at the end of CreateLayout, i.e. before
-            // that replacement, so every width the anchor sweep measured was stale.
-            //
-            // That was not an occasional mismatch: in GenerateProceduralWidthProfile
-            // section 0 is always the WIDE band, and the section blend at u -> 1
-            // interpolates back toward section 0, so the pit zone (u ~ 0.94-1.0) is
-            // always blending into it. On a typical authored circuit the anchor
-            // recorded ~9.9m while the real half-width at the line ended up as much
-            // as 14.4m - so the pit lane's inner edge sat INSIDE the live tarmac and
-            // the pit/track divider wall ended up inside the pit corridor. The
-            // intended ~3.8m of clearance collapsed to between 1.8m and negative,
-            // depending on the per-track hash: barriers and the pit wall failed
-            // placement validation and got culled, and pit-exiting cars merged into
-            // a wall or into open air. This is exactly the failure the anchor was
-            // added to prevent (its own comment cites the "pit-wall massacre").
+            // Preserve surveyed widths when available. Procedural variation is
+            // only needed for centreline-only layouts.
+            if (Runtime.authoredHalfWidthProfile == null || Runtime.authoredHalfWidthProfile.Length < 2)
+                Runtime.GenerateProceduralWidthProfile();
             AnchorPitLaneToPitZonePavement(Runtime);
+            return Runtime;
+        }
+
+        public void BuildSurface()
+        {
+            var eventData = buildEvent;
             string trackId = Runtime.trackId ?? "";
             string weatherProfile = eventData != null && eventData.weatherProfile != null ? eventData.weatherProfile.ToLowerInvariant() : "";
             // Night/twilight now follow the calendar's own weatherProfile ("humid_night",
@@ -2526,25 +2515,19 @@ namespace LocalFormulaRacing
             canadaTrack = trackId.Contains("canada");
             jeddahTrack = trackId.Contains("jeddah") || trackId.Contains("saudi");
             CreateMaterials();
+            scenery = gameObject.AddComponent<F1Game.Art.TrackInstances>();
             BuildRunoffClampProfile();
             BuildGround();
             BuildContinuousSafetyFloor();
+            PopulateCornerContainmentZones();
+            Runtime.ComputeRacingLine();
             BuildRoadMesh();
             BuildRunoffVerge();
-            BuildRoadPaint();
-            BuildAsphaltDetail();
-            BuildRubberBuildup();
             BuildGridPaint();
-            BuildKerbs();
-            PopulateCornerContainmentZones();
-            // Real optimal racing line (per request - the AI previously had no
-            // computed line at all and targeted the centerline). Computed after
-            // the geometry/width data is final so the corridor limits are correct;
-            // AiVehicleController targets it via Runtime.RacingLineOffsetAt.
-            Runtime.ComputeRacingLine();
-            // Before the barriers: their style choice reads IsElevatedAtDistance,
-            // which now answers "is this a flyover" rather than "is this high", and
-            // this pass is what makes the difference visible on the ground.
+        }
+
+        public void BuildStructures()
+        {
             BuildHillEmbankments();
             BuildContinuousEdgeBarriers();
             BuildTrackMarkers();
@@ -2556,6 +2539,10 @@ namespace LocalFormulaRacing
             BuildPitRampGuideFences();
             BuildStartGantry();
             BuildFinishLinePresentation();
+        }
+
+        public void BuildEnvironment(bool showRacingLine)
+        {
             BuildScenery();
             BuildTemporaryBleachers();
             BuildCircuitLandmarks();
@@ -2564,16 +2551,15 @@ namespace LocalFormulaRacing
             BuildCameraTowers();
             BuildTracksideCameraPods();
             BuildCircuitLightMasts();
-            if (wetTrack)
-            {
-                BuildWetSheenOverlay();
-            }
-
             if (showRacingLine)
             {
                 BuildRacingLine();
             }
 
+        }
+
+        public void FinishTrack()
+        {
             AuditVisualMarkingColliders();
             ValidateDecorativeObjectsClearTrack();
             ValidateGeneratedTrack();
@@ -2583,15 +2569,17 @@ namespace LocalFormulaRacing
             // its chance to place/repair/remove obstacles, and only ever warns - see
             // ValidateBarrierColliderCoverage for why this is independent of the
             // solidObstacles-based checks ValidateGeneratedTrack already ran.
+            Physics.SyncTransforms();
             ValidateBarrierColliderCoverage();
             ResolveOverlappingBarrierColliders();
-            ValidateBarrierPocketFree();
+            if (fullDiagnostics) ValidateBarrierPocketFree();
             ValidateNoSolidObstaclesInsideDrivingCorridors();
             SweepPitRampEnvelopeClear();
-            DiagnosePitEntryGeometry();
-            ValidateSceneryGrounding();
-            DiagnoseRoadSurfaceMaterials();
-            ValidateBarrierSmoothness();
+            if (fullDiagnostics) DiagnosePitEntryGeometry();
+            if (fullDiagnostics) ValidateSceneryGrounding();
+            if (fullDiagnostics) DiagnoseRoadSurfaceMaterials();
+            if (fullDiagnostics) ValidateBarrierSmoothness();
+            Physics.SyncTransforms();
             ValidatePitLaneSurfaceCoverage();
             BuildBoundaryDebugOverlay();
 
@@ -2599,9 +2587,7 @@ namespace LocalFormulaRacing
             // The optional editor GLB kit is independent of race startup.
             F1Game.Art.RuntimeTrackArt.Activate(
                 transform, Runtime, activeTrackDefinition,
-                Runtime != null ? Runtime.trackId : trackId, nightTrack);
-
-            return Runtime;
+                Runtime.trackId, nightTrack);
         }
 
         // Mandatory extra feature: a hidden-by-default set of coloured
@@ -4457,22 +4443,16 @@ namespace LocalFormulaRacing
             }
 
             bool rain = wetTrack;
-            // Dry smoothness raised 0.62 -> 0.8 (per report - "the start finish
-            // straight has a very pretty reflective track... but none of the
-            // rest of the track has it"): the material was ALWAYS uniform -
-            // what made only the pit straight read as reflective is that the
-            // pit-grounding pass flattens that span perfectly, so its planar
-            // surface returns a crisp specular, while the rest of the lap's
-            // procedural elevation/camber scatters the highlight into matte.
-            // Higher gloss keeps the reflection readable on curved geometry
-            // too, so the whole lap gets the look; rain still sits above at
-            // 0.86 so a wet track remains visibly glossier than a dry one.
-            roadMaterial = CreateMaterial("Runtime Road", rain ? new Color(0.045f, 0.052f, 0.06f) : new Color(0.075f, 0.078f, 0.083f), 0.04f, rain ? 0.86f : 0.8f);
-
-            // Procedural asphalt grain: a tiling noise texture breaks up the flat
-            // road color so the surface reads as tarmac instead of vinyl.
-            roadMaterial.mainTexture = GetAsphaltNoiseTexture();
-            roadMaterial.mainTextureScale = new Vector2(1.6f, 0.5f);
+            // Load the race surface once. Only synthesize grain if the PBR
+            // assets are unavailable (e.g. an incomplete development checkout).
+            try { roadMaterial = F1Game.Art.RuntimeMaterialFactory.CreateRoad(); }
+            catch (System.Exception e) { Debug.LogWarning("Road texture load failed: " + e.Message); }
+            if (!roadMaterial)
+            {
+                roadMaterial = CreateMaterial("Runtime Road", new Color(.25f,.26f,.27f), .04f, .38f);
+                roadMaterial.mainTexture = GetAsphaltNoiseTexture();
+                roadMaterial.mainTextureScale = new Vector2(1.6f, .5f);
+            }
             Runtime.AssignRoadMaterial(roadMaterial);
             kerbMaterial = CreateMaterial("Runtime Kerb", new Color(0.94f, 0.04f, 0.03f), 0.02f, 0.64f);
             kerbMaterial.mainTexture = BuildNoiseTexture(256, new Color(0.92f, 0.92f, 0.92f), 0.08f);
@@ -4523,10 +4503,6 @@ namespace LocalFormulaRacing
             // the base road texture.
             asphaltPatchMaterial.mainTexture = GetAsphaltWearTexture();
             asphaltPatchMaterial.mainTextureScale = new Vector2(2.4f, 0.8f);
-            // Darker, glossier top layer for the session rubber build-up (see
-            // BuildRubberBuildup) so the outermost, most-driven groove reads as wetter
-            // and more polished than the flatter base rubberMaterial underneath it.
-            rubberSheenMaterial = CreateMaterial("Runtime Rubber Sheen", new Color(0.008f, 0.008f, 0.01f), 0.08f, 0.88f);
             skidMarkMaterial = CreateMaterial("Runtime Skid Mark", new Color(0.001f, 0.001f, 0.001f, 0.92f), 0f, 0.16f);
             barrierMaterial = CreateMaterial("Runtime Barrier", monacoTrack ? new Color(0.86f, 0.85f, 0.8f) : new Color(0.68f, 0.72f, 0.74f), 0.12f, monacoTrack ? 0.55f : 0.62f);
             barrierMaterial.mainTexture = BuildNoiseTexture(256, new Color(0.87f, 0.87f, 0.87f), 0.1f);
@@ -5112,6 +5088,9 @@ namespace LocalFormulaRacing
         // colour materials (grass/kerb/barrier/concrete) the same way the asphalt
         // grain above does. Cached by its parameters so every track Build reuses the
         // same handful of bitmaps instead of allocating one per call.
+        // Colour variants share the same two octaves of spatial noise.
+        static readonly Dictionary<int, float[]> grainFields = new Dictionary<int, float[]>();
+
         static Texture2D BuildNoiseTexture(int size, Color baseColor, float variation)
         {
             string key = size + "_" + baseColor.r.ToString("F3") + "_" + baseColor.g.ToString("F3") + "_" +
@@ -5130,26 +5109,29 @@ namespace LocalFormulaRacing
             // Pattern coordinates are normalized against a 64px reference grid
             // so raising a call site's resolution sharpens the texture without
             // changing the physical scale of the noise it produces.
-            float coordScale = 64f / size;
-            Color[] pixels = new Color[size * size];
-            for (int y = 0; y < size; y++)
+            if (!grainFields.TryGetValue(size, out var field))
             {
+                field = new float[size * size];
+                float coordScale = 64f / size;
+                for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++)
                 {
-                    float u = x * coordScale;
-                    float v = y * coordScale;
-                    float coarse = Mathf.PerlinNoise(u * 0.045f, v * 0.045f);
-                    float fine = Mathf.PerlinNoise(u * 0.22f + 91.3f, v * 0.22f + 42.1f);
-                    float jitter = (coarse * 0.65f + fine * 0.35f - 0.5f) * 2f * variation;
-                    pixels[y * size + x] = new Color(
-                        Mathf.Clamp01(baseColor.r + jitter),
-                        Mathf.Clamp01(baseColor.g + jitter),
-                        Mathf.Clamp01(baseColor.b + jitter));
+                    float u = x * coordScale, v = y * coordScale;
+                    float coarse = Mathf.PerlinNoise(u * .045f, v * .045f);
+                    float fine = Mathf.PerlinNoise(u * .22f + 91.3f, v * .22f + 42.1f);
+                    field[y * size + x] = (coarse * .65f + fine * .35f - .5f) * 2f;
                 }
+                grainFields[size] = field;
             }
-
+            Color[] pixels = new Color[field.Length];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                float jitter = field[i] * variation;
+                pixels[i] = new Color(Mathf.Clamp01(baseColor.r + jitter),
+                    Mathf.Clamp01(baseColor.g + jitter), Mathf.Clamp01(baseColor.b + jitter));
+            }
             texture.SetPixels(pixels);
-            texture.Apply(true);
+            texture.Apply(true, true);
             noiseTextureCache[key] = texture;
             return texture;
         }
@@ -5382,6 +5364,14 @@ namespace LocalFormulaRacing
             }
         }
 
+        Vector3 RoadRight(float distance, Vector3 fallback)
+        {
+            Runtime.SampleAtDistance(distance - 5f, out var prev, out _, out _);
+            Runtime.SampleAtDistance(distance + 5f, out var next, out _, out _);
+            Vector3 right = Vector3.Cross(Vector3.up, next - prev);
+            return right.sqrMagnitude > .01f ? right.normalized : fallback;
+        }
+
         void BuildRoadMesh()
         {
             Mesh mesh = new Mesh();
@@ -5406,6 +5396,8 @@ namespace LocalFormulaRacing
             const float RoadMeshStepMeters = 3f;
             int count = Mathf.Max(Runtime.centerLine.Count, Mathf.CeilToInt(Runtime.length / RoadMeshStepMeters));
             float step = Runtime.length / count;
+            var kerbs = new sbyte[count];
+            var paint = new Vector4[(count + 1) * 2];
             Vector3[] vertices = new Vector3[(count + 1) * 2];
             Vector2[] uvs = new Vector2[(count + 1) * 2];
             int[] triangles = new int[count * 6];
@@ -5422,6 +5414,14 @@ namespace LocalFormulaRacing
                 // same widened HalfWidthAt used by kerbs/barriers - otherwise a hairpin
                 // could paint/fence wider than the tarmac cars can actually drive on.
                 float localHalfWidth = Runtime.HalfWidthAt(distance);
+                right = RoadRight(distance, right);
+                Runtime.SampleAtDistance(distance - 16, out _, out var before, out _);
+                Runtime.SampleAtDistance(distance + 16, out _, out var after, out _);
+                float bend = Vector3.Cross(before, after).y;
+                if (Mathf.Abs(bend) > .115f) kerbs[i] = (sbyte)(bend > 0 ? 1 : -1);
+                float line = Runtime.RacingLineOffsetAt(distance);
+                paint[i * 2] = new Vector4(localHalfWidth, line, kerbs[i], distance);
+                paint[i * 2 + 1] = paint[i * 2];
                 vertices[i * 2] = point - right * localHalfWidth + Vector3.up * 0.015f;
                 vertices[i * 2 + 1] = point + right * localHalfWidth + Vector3.up * 0.015f;
                 // Keep the texture anchored to the centre as the track widens.
@@ -5455,6 +5455,10 @@ namespace LocalFormulaRacing
             for (int side = 0; side < 2; side++)
                 normals[side] = normals[seam + side] = (normals[side] + normals[seam + side]).normalized;
             mesh.normals = normals;
+            paint[seam] = paint[seam + 1] = paint[0];
+            paint[seam].w = paint[seam + 1].w = Runtime.length;
+            mesh.SetUVs(1, new List<Vector4>(paint));
+            Runtime.SetKerbProfile(kerbs);
             mesh.RecalculateTangents();
             mesh.RecalculateBounds();
 
@@ -5473,6 +5477,27 @@ namespace LocalFormulaRacing
             collider.sharedMaterial = GetRoadPhysicsMaterial();
             road.layer = 0;
             Runtime.roadCollider = collider;
+            // The decal renderer shares the physics mesh. Its shader reads the
+            // cross-section in metres so bends, crests and the lap seam match.
+            var shader = Resources.Load<Shader>("CircuitMarkings");
+            if (shader && shader.isSupported)
+            {
+                markingMaterial = Runtime.paintFilm = new Material(shader);
+                markingMaterial.SetFloat("_KerbWidth", TrackRuntime.KerbBandWidthMeters);
+                markingMaterial.SetFloat("_Pairs", Mathf.Max(1, Mathf.Round(Runtime.length / 4f)) / Runtime.length);
+                var markings = new GameObject("Circuit paint", typeof(MeshFilter), typeof(MeshRenderer));
+                markings.transform.SetParent(road.transform, false);
+                markings.GetComponent<MeshFilter>().sharedMesh = mesh;
+                var decals = markings.GetComponent<MeshRenderer>();
+                decals.sharedMaterial = markingMaterial;
+                decals.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            else
+            {
+                Debug.LogWarning("[Circuit] Marking shader unavailable. Using fallback paint.");
+                BuildRoadPaint();
+                BuildKerbs();
+            }
             GameLog.Info("[RoadPhysics] Road collider created=" + (collider != null) +
                       " layer=" + LayerMask.LayerToName(road.layer) +
                       " isTrigger=" + collider.isTrigger +
@@ -5515,20 +5540,22 @@ namespace LocalFormulaRacing
 
             const float RoadMeshStepMeters = 3f;
             const float UnderlapMeters = 0.6f;
-            const float DropBelowRoadMeters = 0.12f;
-            const float OuterExtraDropMeters = 0.35f;
+            const float DropBelowRoadMeters = 0.012f;
+            const float OuterExtraDropMeters = 0.12f;
             int count = Mathf.Max(Runtime.centerLine.Count, Mathf.CeilToInt(Runtime.length / RoadMeshStepMeters));
             float step = Runtime.length / count;
 
-            Material vergeMaterial = CreateMaterial("Runtime Runoff Asphalt", new Color(0.36f, 0.36f, 0.38f), 0f, 0.22f);
+            runoffMaterial = new Material(roadMaterial) { name = "Runoff asphalt" };
+            runoffMaterial.color = roadMaterial.color * 1.18f;
+            F1Game.Rendering.ShaderCompat.SetSmoothness(runoffMaterial, .22f);
 
             for (int side = -1; side <= 1; side += 2)
             {
                 Mesh mesh = new Mesh();
                 mesh.name = "Runoff verge " + (side < 0 ? "left" : "right");
                 mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-                Vector3[] vertices = new Vector3[count * 2];
-                Vector2[] uvs = new Vector2[count * 2];
+                Vector3[] vertices = new Vector3[(count + 1) * 2];
+                Vector2[] uvs = new Vector2[(count + 1) * 2];
                 int[] triangles = new int[count * 6];
 
                 for (int i = 0; i < count; i++)
@@ -5538,17 +5565,17 @@ namespace LocalFormulaRacing
                     Vector3 forward;
                     Vector3 right;
                     Runtime.SampleAtDistance(distance, out point, out forward, out right);
+                    right = RoadRight(distance, right);
                     float inner = Mathf.Max(0.5f, Runtime.HalfWidthAt(distance) - UnderlapMeters);
                     float outer = ProtectionLineLateral(distance) + EdgeBarrierClearance;
                     Vector3 innerLift = Vector3.up * (0.015f - DropBelowRoadMeters);
                     Vector3 outerLift = Vector3.up * (0.015f - DropBelowRoadMeters - OuterExtraDropMeters);
                     vertices[i * 2] = point + right * side * inner + innerLift;
                     vertices[i * 2 + 1] = point + right * side * Mathf.Max(inner + 1f, outer) + outerLift;
-                    float v = distance / 14f;
+                    float v = i * (Mathf.Round(Runtime.length / 4f) / count);
                     uvs[i * 2] = new Vector2(0f, v);
-                    uvs[i * 2 + 1] = new Vector2(1f, v);
-
-                    int next = (i + 1) % count;
+                    uvs[i * 2 + 1] = new Vector2(side * Mathf.Max(1f, outer - inner) / 4f, v);
+                    int next = i + 1;
                     int tri = i * 6;
                     if (side < 0)
                     {
@@ -5570,17 +5597,23 @@ namespace LocalFormulaRacing
                     }
                 }
 
+                for (int k = 0; k < 2; k++)
+                {
+                    vertices[count * 2 + k] = vertices[k];
+                    uvs[count * 2 + k] = new Vector2(uvs[k].x, Mathf.Round(Runtime.length / 4f));
+                }
                 mesh.vertices = vertices;
                 mesh.uv = uvs;
                 mesh.triangles = triangles;
                 mesh.RecalculateNormals();
+                mesh.RecalculateTangents();
                 mesh.RecalculateBounds();
 
                 GameObject verge = new GameObject("Runoff verge " + (side < 0 ? "left" : "right"));
                 verge.transform.SetParent(transform);
                 verge.AddComponent<MeshFilter>().sharedMesh = mesh;
                 MeshRenderer vergeRenderer = verge.AddComponent<MeshRenderer>();
-                vergeRenderer.sharedMaterial = vergeMaterial;
+                vergeRenderer.sharedMaterial = runoffMaterial;
                 vergeRenderer.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
                 vergeRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 MeshCollider vergeCollider = verge.AddComponent<MeshCollider>();
@@ -5613,7 +5646,7 @@ namespace LocalFormulaRacing
                 // Racing line rubbering
                 if (Mathf.FloorToInt(d / spacing) % 2 == 0)
                 {
-                    float lateralOffset = Mathf.Sin(d * 0.02f) * (localHalfWidth * 0.35f);
+                    float lateralOffset = Runtime.RacingLineOffsetAt(d);
                     CreateRoadStripe(point + right * lateralOffset, forward, 4.2f, spacing * 1.1f, rubberMaterial, "Rubbered racing line", 1);
                     CreateRoadStripe(point + right * (lateralOffset + 0.15f), forward, 1.2f, spacing * 0.5f, rubberMaterial, "Rubbered skid mark", 2);
                 }
@@ -5623,94 +5656,6 @@ namespace LocalFormulaRacing
                 {
                     CreateRoadStripe(point - right * (localHalfWidth - 1.5f), forward, 0.8f, 8f, drsPaintMaterial, "DRS zone paint", 3);
                     CreateRoadStripe(point + right * (localHalfWidth - 1.5f), forward, 0.8f, 8f, drsPaintMaterial, "DRS zone paint", 3);
-                }
-            }
-        }
-
-        void BuildAsphaltDetail()
-        {
-            // The one surface-detail pass in this file that never read
-            // sceneryDensity at all - every sibling pass (BuildRubberBuildup,
-            // CreateTyreMarbles, CreateLockupSkidMarks) already scales patch/streak
-            // counts with it. Tighter spacing at the high end reads as a heavily-used
-            // surface with near-continuous grain/rubber variation; the low end keeps
-            // close to the original 24m spacing so nothing gets more expensive by
-            // default.
-            float density = Mathf.Clamp(sceneryDensity, 0.25f, 2f);
-            float spacing = Mathf.Lerp(30f, 18f, Mathf.InverseLerp(0.25f, 2f, density));
-            int patchIndex = 0;
-            for (float d = 0f; d < Runtime.length; d += spacing)
-            {
-                Vector3 point;
-                Vector3 forward;
-                Vector3 right;
-                Runtime.SampleAtDistance(d, out point, out forward, out right);
-                float normalized = d / Mathf.Max(1f, Runtime.length);
-                float laneBias = Mathf.Sin(normalized * Mathf.PI * 10f) * 0.34f;
-                float localHalfWidth = Runtime.HalfWidthAt(d);
-                CreateRoadStripe(point + right * laneBias, forward, localHalfWidth * 0.82f, spacing * 0.76f, asphaltPatchMaterial, "Asphalt grain variation", 4);
-                CreateRoadStripe(point + right * (laneBias * 0.45f), forward, localHalfWidth * 0.42f, spacing * 0.82f, rubberMaterial, "Dark racing line rubber", 5);
-
-                // Deterministic per-patch lateral jitter (Perlin, not true random) so
-                // the skid marks below don't all land at the exact same two lateral
-                // offsets down the whole lap - a real surface's braking scars scatter
-                // a little from lap to lap over a session.
-                float jitter = (Mathf.PerlinNoise(patchIndex * 0.37f, 4.2f) - 0.5f) * 0.6f;
-
-                if (Mathf.FloorToInt(d / spacing) % 4 == 1)
-                {
-                    CreateRoadStripe(point - right * (1.05f + jitter), forward, 0.16f, 7.6f, skidMarkMaterial, "Heavy braking skid mark", 6);
-                    CreateRoadStripe(point + right * (1.25f + jitter), forward, 0.14f, 6.8f, skidMarkMaterial, "Heavy braking skid mark", 6);
-                }
-
-                // Higher density settings layer in a second, lighter sun-bleached
-                // rubber sheen patch between the skid-mark stretches - the same
-                // progressive rubber-build-up idea BuildRubberBuildup already applies
-                // at corner exits, extended along plain straights so a dense setting
-                // reads as a full session's rubber laid down everywhere, not only at
-                // the corners.
-                if (density >= 1.1f && Mathf.FloorToInt(d / spacing) % 4 == 3)
-                {
-                    CreateRoadStripe(point + right * (laneBias * 0.3f + jitter * 0.4f), forward, localHalfWidth * 0.3f, spacing * 0.5f, rubberSheenMaterial, "Session rubber sheen variation", 5);
-                }
-
-                patchIndex++;
-            }
-        }
-
-        // Extra rubber build-up layered on top of the flat per-segment racing line
-        // above, concentrated at every real corner's acceleration zone rather than
-        // spread evenly - several narrowing, progressively glossier stripes standing
-        // in for a lap's worth of rubber laid down over a session instead of one
-        // uniform band painted once. Uses the same DetectCorners severity test the
-        // braking-board/tyre-marble passes already share.
-        void BuildRubberBuildup()
-        {
-            List<CornerInfo> corners = DetectCorners(30f);
-            int layers = Mathf.Clamp(Mathf.RoundToInt(3f * Mathf.Clamp(sceneryDensity, 0.25f, 2f)), 2, 4);
-            for (int c = 0; c < corners.Count; c++)
-            {
-                Vector3 approachPoint;
-                Vector3 approachForward;
-                Vector3 approachRight;
-                Runtime.SampleAtDistance(corners[c].distance - 8f, out approachPoint, out approachForward, out approachRight);
-                Vector3 apexPoint;
-                Vector3 apexForward;
-                Vector3 apexRight;
-                Runtime.SampleAtDistance(corners[c].distance, out apexPoint, out apexForward, out apexRight);
-                float turnSign = Mathf.Sign(Vector3.Cross(approachForward, apexForward).y);
-
-                for (int layer = 0; layer < layers; layer++)
-                {
-                    float exitDistance = corners[c].distance + 6f + layer * 6.5f;
-                    Vector3 point;
-                    Vector3 forward;
-                    Vector3 right;
-                    Runtime.SampleAtDistance(exitDistance, out point, out forward, out right);
-                    float lateral = -turnSign * (0.6f - layer * 0.08f);
-                    float width = Mathf.Max(0.4f, 2.6f - layer * 0.45f);
-                    Material layerMaterial = layer == layers - 1 ? rubberSheenMaterial : rubberMaterial;
-                    CreateRoadStripe(point + right * lateral, forward, width, 6.6f, layerMaterial, "Session rubber build-up", 9);
                 }
             }
         }
@@ -6725,11 +6670,11 @@ namespace LocalFormulaRacing
             Vector3 placed = rail.transform.position;
             Vector3 placedForward = rail.transform.forward;
             Quaternion rotation = Quaternion.LookRotation(placedForward, Vector3.up);
-            CreateVisualBox("Armco rib upper", placed + Vector3.up * (EdgeBarrierMinHeight * 0.3f), rotation, new Vector3(0.2f, 0.15f, segmentLength - 0.2f), armcoMaterial);
-            CreateVisualBox("Armco rib lower", placed - Vector3.up * (EdgeBarrierMinHeight * 0.28f), rotation, new Vector3(0.2f, 0.15f, segmentLength - 0.2f), armcoMaterial);
+            AddSceneryBox("Armco rib upper", placed + Vector3.up * (EdgeBarrierMinHeight * 0.3f), rotation, new Vector3(0.2f, 0.15f, segmentLength - 0.2f), armcoMaterial);
+            AddSceneryBox("Armco rib lower", placed - Vector3.up * (EdgeBarrierMinHeight * 0.28f), rotation, new Vector3(0.2f, 0.15f, segmentLength - 0.2f), armcoMaterial);
             if (stripeIndex % 2 == 0)
             {
-                CreateVisualBox("Armco post", placed - Vector3.up * (EdgeBarrierMinHeight * 0.5f - 0.02f), rotation, new Vector3(0.1f, 0.42f, 0.12f), fencePostMaterial);
+                AddSceneryBox("Armco post", placed - Vector3.up * (EdgeBarrierMinHeight * 0.5f - 0.02f), rotation, new Vector3(0.1f, 0.42f, 0.12f), fencePostMaterial);
             }
 
             // Low grime/rust streak on a fraction of rails - see barrierWeatherMaterial
@@ -6737,7 +6682,7 @@ namespace LocalFormulaRacing
             // rib rather than coincident with it, so there's no z-fighting.
             if (stripeIndex % 5 == 2)
             {
-                CreateVisualBox("Armco grime streak", placed - Vector3.up * (EdgeBarrierMinHeight * 0.4f), rotation, new Vector3(0.17f, 0.08f, segmentLength - 0.2f), barrierWeatherMaterial);
+                AddSceneryBox("Armco grime streak", placed - Vector3.up * (EdgeBarrierMinHeight * 0.4f), rotation, new Vector3(0.17f, 0.08f, segmentLength - 0.2f), barrierWeatherMaterial);
             }
 
             if (stripeIndex % 46 == 5)
@@ -7665,7 +7610,7 @@ namespace LocalFormulaRacing
             Vector3 scale = new Vector3(0.18f, 2.6f, segmentLength);
             Vector3 placed = basePosition + Vector3.up * 2.5f;
             Quaternion rotation = Quaternion.LookRotation(forward, Vector3.up);
-            CreateVisualBox("Catch fence", placed, rotation, scale, fenceMaterial);
+            AddSceneryBox("Catch fence", placed, rotation, scale, fenceMaterial);
 
             // Visual posts and a top rail follow the same placed position.
             Vector3 placedForward = forward;
@@ -7675,10 +7620,10 @@ namespace LocalFormulaRacing
             {
                 float t = posts == 0 ? 0f : (i / (float)posts) - 0.5f;
                 Vector3 postPosition = placed + placedForward * t * (segmentLength - 1f);
-                CreateVisualBox("Catch fence post", new Vector3(postPosition.x, placed.y, postPosition.z), Quaternion.LookRotation(placedForward, Vector3.up), new Vector3(0.14f, 2.6f, 0.14f), fencePostMaterial);
+                AddSceneryBox("Catch fence post", new Vector3(postPosition.x, placed.y, postPosition.z), Quaternion.LookRotation(placedForward, Vector3.up), new Vector3(0.14f, 2.6f, 0.14f), fencePostMaterial);
             }
 
-            CreateVisualBox("Catch fence rail", placed + Vector3.up * 1.28f, Quaternion.LookRotation(placedForward, Vector3.up), new Vector3(0.2f, 0.09f, segmentLength), fencePostMaterial);
+            AddSceneryBox("Catch fence rail", placed + Vector3.up * 1.28f, Quaternion.LookRotation(placedForward, Vector3.up), new Vector3(0.2f, 0.09f, segmentLength), fencePostMaterial);
         }
 
         void CreateBridgeSupports(float distance)
@@ -8035,9 +7980,12 @@ namespace LocalFormulaRacing
                         gaps++;
                         worstGap = Mathf.Max(worstGap, gap);
                         detectedBarrierGapPoints.Add(edgePoint);
+                        if (fullDiagnostics)
+                        {
                         string gapText = gap >= BarrierColliderSearchRadius ? "no barrier-like collider found within " + BarrierColliderSearchRadius.ToString("0") + "m" : gap.ToString("0.00") + "m gap";
                         GameLog.Warn("[TrackValidation] Barrier flush check FAILED at " + d.ToString("0") + "m " + (side < 0 ? "left" : "right") +
                                      " side" + (nearCorner ? " (corner)" : "") + ": " + gapText + " (tolerance " + tolerance.ToString("0.00") + "m) on " + Runtime.displayName);
+                        }
 
                         // Barrier-pocket fix (item C): the gap measured above is only
                         // ever taken at this one exact sample point/height - a barrier
@@ -8199,7 +8147,7 @@ namespace LocalFormulaRacing
             Vector3 placed = fillObject.transform.position;
             Quaternion rotation = Quaternion.LookRotation(fillObject.transform.forward, Vector3.up);
             CreateVisualBox("Auto-filled barrier gap rail", placed + Vector3.up * (halfHeight * 0.6f), rotation, new Vector3(scale.x + 0.05f, 0.1f, segmentLength - 0.2f), metalMaterial);
-            GameLog.Info("[TrackValidation] Auto-filled barrier gap at " + distance.ToString("0") + "m " + (side < 0 ? "left" : "right") + " side on " + Runtime.displayName);
+            if (fullDiagnostics) GameLog.Info("[TrackValidation] Auto-filled barrier gap at " + distance.ToString("0") + "m " + (side < 0 ? "left" : "right") + " side on " + Runtime.displayName);
             return true;
         }
 
@@ -9871,9 +9819,9 @@ namespace LocalFormulaRacing
             // out along -forward rather than sharing the frame's centre on that axis,
             // which would otherwise bury it entirely inside the larger frame box.
             Vector3 faceOffset = -forward.normalized * 0.07f;
-            CreateVisualBox("Sponsor board frame", position + Vector3.up * 1.5f, rotation, new Vector3(0.18f, 1.85f, 3.85f), metalMaterial);
-            CreateVisualBox("Sponsor board panel", position + Vector3.up * 1.5f + faceOffset, rotation, new Vector3(0.1f, 1.6f, 3.6f), board);
-            CreateVisualBox("Sponsor board post", position + Vector3.up * 0.5f, rotation, new Vector3(0.14f, 1f, 0.14f), metalMaterial);
+            AddSceneryBox("Sponsor board frame", position + Vector3.up * 1.5f, rotation, new Vector3(0.18f, 1.85f, 3.85f), metalMaterial);
+            AddSceneryBox("Sponsor board panel", position + Vector3.up * 1.5f + faceOffset, rotation, new Vector3(0.1f, 1.6f, 3.6f), board);
+            AddSceneryBox("Sponsor board post", position + Vector3.up * 0.5f, rotation, new Vector3(0.14f, 1f, 0.14f), metalMaterial);
         }
 
         // Low continuous run of generic, unbranded advertising hoarding panels bolted
@@ -10031,12 +9979,12 @@ namespace LocalFormulaRacing
                 Vector3 basePosition = groundedPoint + right * (Runtime.PitLaneLateral + 15f);
                 Quaternion rotation = Quaternion.LookRotation(forward, Vector3.up);
                 CreateGroundPatch("Pit garage foundation pad", basePosition, 14f, 36f, concreteMaterial, rotation);
-                CreateVisualBox("Pit building block", basePosition + Vector3.up * 6f, rotation, new Vector3(11f, 12f, 33f), metalMaterial);
-                CreateVisualBox("Pit building fascia", basePosition + right * -5.6f + Vector3.up * 4.4f, rotation, new Vector3(0.3f, 3.2f, 33f), glassMaterial);
-                CreateVisualBox("Pit building roof trim", basePosition + Vector3.up * 12.2f, rotation, new Vector3(11.6f, 0.4f, 33.6f), sceneryAccentMaterial);
+                AddSceneryBox("Pit building block", basePosition + Vector3.up * 6f, rotation, new Vector3(11f, 12f, 33f), metalMaterial);
+                AddSceneryBox("Pit building fascia", basePosition + right * -5.6f + Vector3.up * 4.4f, rotation, new Vector3(0.3f, 3.2f, 33f), glassMaterial);
+                AddSceneryBox("Pit building roof trim", basePosition + Vector3.up * 12.2f, rotation, new Vector3(11.6f, 0.4f, 33.6f), sceneryAccentMaterial);
                 if (nightTrack || twilightTrack)
                 {
-                    CreateVisualBox("Pit building glow strip", basePosition + right * -5.65f + Vector3.up * 6.6f, rotation, new Vector3(0.18f, 0.5f, 32f), lightGlowMaterial);
+                    AddSceneryBox("Pit building glow strip", basePosition + right * -5.65f + Vector3.up * 6.6f, rotation, new Vector3(0.18f, 0.5f, 32f), lightGlowMaterial);
                 }
 
                 // Segmented garage doors along the track-facing wall - the fascia used to
@@ -10046,7 +9994,7 @@ namespace LocalFormulaRacing
                 for (int doorIndex = 0; doorIndex < doorCount; doorIndex++)
                 {
                     float doorT = (doorIndex + 0.5f) / doorCount - 0.5f;
-                    CreateVisualBox("Pit garage door", basePosition + right * -5.75f + forward * doorT * 32f + Vector3.up * 2.2f, rotation, new Vector3(0.12f, 4.2f, 5.4f), doorIndex % 2 == 0 ? tireBarrierMaterial : metalMaterial);
+                    AddSceneryBox("Pit garage door", basePosition + right * -5.75f + forward * doorT * 32f + Vector3.up * 2.2f, rotation, new Vector3(0.12f, 4.2f, 5.4f), doorIndex % 2 == 0 ? tireBarrierMaterial : metalMaterial);
                 }
             }
         }
@@ -10420,7 +10368,7 @@ namespace LocalFormulaRacing
             for (int i = 0; i < braces; i++)
             {
                 float t = (i + 0.5f) / braces - 0.5f;
-                CreateVisualBox("Start gantry brace", point + Vector3.up * 7.2f + Vector3.Cross(Vector3.up, forward).normalized * t * span, gantryRotation * Quaternion.Euler(0f, 0f, i % 2 == 0 ? 32f : -32f), new Vector3(0.14f, 1.1f, 0.14f), metalMaterial);
+                AddSceneryBox("Start gantry brace", point + Vector3.up * 7.2f + Vector3.Cross(Vector3.up, forward).normalized * t * span, gantryRotation * Quaternion.Euler(0f, 0f, i % 2 == 0 ? 32f : -32f), new Vector3(0.14f, 1.1f, 0.14f), metalMaterial);
             }
 
             // Backlit event panel above the lights.
@@ -10626,7 +10574,7 @@ namespace LocalFormulaRacing
                 return;
             }
 
-            CreateVisualBox("Tower lattice brace", a + delta * 0.5f, Quaternion.LookRotation(delta.normalized, Vector3.up), new Vector3(thickness, thickness, length), material);
+            AddSceneryBox("Tower lattice brace", a + delta * 0.5f, Quaternion.LookRotation(delta.normalized, Vector3.up), new Vector3(thickness, thickness, length), material);
         }
 
         // Small ground-level tripod camera pods at hard-braking corners - cheaper and
@@ -10720,21 +10668,21 @@ namespace LocalFormulaRacing
             Quaternion rotation = Quaternion.LookRotation(forward, Vector3.up);
             float mastHeight = 19f + (index % 3) * 2.5f;
             Vector3 mastBase = new Vector3(basePosition.x, groundTopY, basePosition.z);
-            CreateVisualBox("Light mast pole", mastBase + Vector3.up * mastHeight * 0.5f, rotation, new Vector3(0.55f, mastHeight, 0.55f), metalMaterial);
-            CreateVisualBox("Light mast collar", mastBase + Vector3.up * mastHeight * 0.62f, rotation, new Vector3(0.9f, 0.35f, 0.9f), fencePostMaterial);
+            AddSceneryBox("Light mast pole", mastBase + Vector3.up * mastHeight * 0.5f, rotation, new Vector3(0.55f, mastHeight, 0.55f), metalMaterial);
+            AddSceneryBox("Light mast collar", mastBase + Vector3.up * mastHeight * 0.62f, rotation, new Vector3(0.9f, 0.35f, 0.9f), fencePostMaterial);
 
             // Head bank leans back toward and slightly down at the road so the
             // fixture reads as aimed at the track, not glowing straight outward.
             Vector3 headCenter = mastBase + Vector3.up * mastHeight - right * side * 1.1f;
             Quaternion headRotation = Quaternion.LookRotation((-right * side + Vector3.down * 0.55f).normalized, Vector3.up);
-            CreateVisualBox("Light mast head frame", headCenter, headRotation, new Vector3(4.6f, 2.2f, 0.35f), metalMaterial);
+            AddSceneryBox("Light mast head frame", headCenter, headRotation, new Vector3(4.6f, 2.2f, 0.35f), metalMaterial);
             for (int row = 0; row < 2; row++)
             {
                 for (int lamp = -2; lamp <= 2; lamp++)
                 {
                     // Lamps sit proud of the frame face on its track-facing side.
                     Vector3 lampLocal = new Vector3(lamp * 0.85f, 0.55f - row * 1.1f, 0.27f);
-                    CreateVisualBox("Light mast lamp", headCenter + headRotation * lampLocal, headRotation, new Vector3(0.62f, 0.62f, 0.18f), lightGlowMaterial);
+                    AddSceneryBox("Light mast lamp", headCenter + headRotation * lampLocal, headRotation, new Vector3(0.62f, 0.62f, 0.18f), lightGlowMaterial);
                 }
             }
 
@@ -11994,7 +11942,7 @@ namespace LocalFormulaRacing
                 int bands = Mathf.Clamp(Mathf.RoundToInt(height / 3f), 1, 4);
                 for (int band = 0; band < bands; band++)
                 {
-                    CreateVisualBox("Skyline window band", safePosition + Vector3.up * (1.5f + band * 2.6f), rotation, new Vector3(footprint * 0.8f, 0.6f, 0.08f), windowMaterial);
+                    AddSceneryBox("Skyline window band", safePosition + Vector3.up * (1.5f + band * 2.6f), rotation, new Vector3(footprint * 0.8f, 0.6f, 0.08f), windowMaterial);
                 }
             }
         }
@@ -12053,15 +12001,15 @@ namespace LocalFormulaRacing
             Color panelColor = SponsorPalette[Mathf.Abs(Mathf.RoundToInt(distance)) % SponsorPalette.Length];
             Material panelMaterial = CreateMaterial("Sponsor bridge banner", panelColor, 0.05f, 0.5f, (nightTrack || twilightTrack) ? panelColor * 0.4f : Color.black);
 
-            CreateVisualBox("Sponsor bridge deck", deckCenter, deckRotation, new Vector3(span, 1.1f, 5.5f), metalMaterial);
-            CreateVisualBox("Sponsor bridge banner panel", deckCenter - Vector3.up * 0.9f, deckRotation, new Vector3(span * 0.92f, 1.4f, 0.3f), panelMaterial);
+            AddSceneryBox("Sponsor bridge deck", deckCenter, deckRotation, new Vector3(span, 1.1f, 5.5f), metalMaterial);
+            AddSceneryBox("Sponsor bridge banner panel", deckCenter - Vector3.up * 0.9f, deckRotation, new Vector3(span * 0.92f, 1.4f, 0.3f), panelMaterial);
 
             for (int side = -1; side <= 1; side += 2)
             {
                 Vector3 columnTop = point + right * side * (span * 0.5f - 1.4f);
                 float columnHeight = Mathf.Max(2f, deckY - groundTopY);
                 Vector3 columnCenter = new Vector3(columnTop.x, groundTopY + columnHeight * 0.5f, columnTop.z);
-                CreateVisualBox("Sponsor bridge column", columnCenter, Quaternion.LookRotation(forward, Vector3.up), new Vector3(1.4f, columnHeight, 1.4f), metalMaterial);
+                AddSceneryBox("Sponsor bridge column", columnCenter, Quaternion.LookRotation(forward, Vector3.up), new Vector3(1.4f, columnHeight, 1.4f), metalMaterial);
             }
         }
 
@@ -12939,10 +12887,10 @@ namespace LocalFormulaRacing
                 GameObject water = CreateVisualBox("Harbour water", new Vector3(basePos.x, groundTopY + 0.04f, basePos.z), rotation, new Vector3(18f, 0.05f, 16f), waterMaterial);
                 water.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-                CreateVisualBox("Harbour yacht hull", basePos + Vector3.up * 0.6f, rotation, new Vector3(2.6f, 1.15f, hullLength), yachtMaterial);
-                CreateVisualBox("Harbour yacht hull stripe", basePos + Vector3.up * 0.98f, rotation, new Vector3(2.65f, 0.14f, hullLength), sceneryAccentMaterial);
-                CreateVisualBox("Harbour yacht cabin", basePos + Vector3.up * 1.55f, rotation, new Vector3(1.7f, 0.95f, hullLength * 0.42f), glassMaterial);
-                CreateVisualBox("Harbour yacht mast", basePos + Vector3.up * 3.5f, rotation, new Vector3(0.1f, 3.9f, 0.1f), metalMaterial);
+                AddSceneryBox("Harbour yacht hull", basePos + Vector3.up * 0.6f, rotation, new Vector3(2.6f, 1.15f, hullLength), yachtMaterial);
+                AddSceneryBox("Harbour yacht hull stripe", basePos + Vector3.up * 0.98f, rotation, new Vector3(2.65f, 0.14f, hullLength), sceneryAccentMaterial);
+                AddSceneryBox("Harbour yacht cabin", basePos + Vector3.up * 1.55f, rotation, new Vector3(1.7f, 0.95f, hullLength * 0.42f), glassMaterial);
+                AddSceneryBox("Harbour yacht mast", basePos + Vector3.up * 3.5f, rotation, new Vector3(0.1f, 3.9f, 0.1f), metalMaterial);
             }
         }
 
@@ -13011,27 +12959,6 @@ namespace LocalFormulaRacing
         // Thin glossy overlay above every paint layer so a wet track visibly sheens
         // under lights, on top of the darker/glossier base road material CreateMaterials
         // already applies when Runtime.weather is raining.
-        void BuildWetSheenOverlay()
-        {
-            Material sheen = CreateTranslucentMaterial("Runtime wet sheen", new Color(0.75f, 0.82f, 0.9f), 0.14f);
-            F1Game.Rendering.ShaderCompat.SetSmoothness(sheen, 0.98f);
-            sheen.SetFloat("_Metallic", 0.05f);
-            for (float d = 0f; d < Runtime.length; d += 40f)
-            {
-                Vector3 point;
-                Vector3 forward;
-                Vector3 right;
-                Runtime.SampleAtDistance(d + 20f, out point, out forward, out right);
-                CreateVisualBox("Wet track sheen overlay", point + Vector3.up * 0.105f, Quaternion.LookRotation(forward, Vector3.up), new Vector3(Runtime.roadHalfWidth * 1.94f, 0.01f, 39f), sheen);
-            }
-        }
-
-        // Every built stand's footprint, recorded so the tree passes can avoid
-        // planting inside one (per report - "theres trees in the middle of the
-        // grandstands now"): x = normalized centre, y = side (-1/1),
-        // z = half-span in normalized lap units. Lateral extent is checked as a
-        // shared conservative constant (stands reach ~60m out, plus the
-        // curved-section outward push).
         readonly System.Collections.Generic.List<Vector3> grandstandSpans = new System.Collections.Generic.List<Vector3>();
         const float GrandstandZoneLateralMeters = 90f;
 
@@ -13185,8 +13112,8 @@ namespace LocalFormulaRacing
             for (int row = 0; row < rows; row++)
             {
                 Vector3 rowCenter = basePosition + Vector3.up * (0.4f + row * rowRise) + lateral * row * rowDepth;
-                CreateVisualBox("Grandstand tier", rowCenter, rotation, new Vector3(rowDepth * 1.09f, rowRise * 0.81f, standLength), tierMaterial);
-                CreateVisualBox("Grandstand crowd block", rowCenter + Vector3.up * rowRise * 0.73f, rotation, new Vector3(rowDepth * 0.78f, rowRise * 0.68f, standLength - 1f), row % 2 == 0 ? sceneryAccentMaterial : glassMaterial);
+                AddSceneryBox("Grandstand tier", rowCenter, rotation, new Vector3(rowDepth * 1.09f, rowRise * 0.81f, standLength), tierMaterial);
+                AddSceneryBox("Grandstand crowd block", rowCenter + Vector3.up * rowRise * 0.73f, rotation, new Vector3(rowDepth * 0.78f, rowRise * 0.68f, standLength - 1f), row % 2 == 0 ? sceneryAccentMaterial : glassMaterial);
             }
 
             // Roof canopy on slender pylons, in a distinct roof-toned material from the
@@ -13196,11 +13123,11 @@ namespace LocalFormulaRacing
             // reproduces the old hardcoded numbers exactly).
             float roofHeight = 0.4f + rows * rowRise + 1.28f * rowStepScale;
             Vector3 roofCenter = basePosition + Vector3.up * roofHeight + lateral * rows * rowDepth * 0.5f;
-            CreateVisualBox("Grandstand roof", roofCenter, rotation, new Vector3(rows * rowDepth * 1.4f, 0.28f * rowStepScale, standLength + 1.5f), grandstandRoofMaterial);
-            CreateVisualBox("Grandstand roof fascia", roofCenter - lateral * rows * rowDepth * 0.67f - Vector3.up * 0.5f * rowStepScale, rotation, new Vector3(0.22f, 0.9f * rowStepScale, standLength + 1.5f), sceneryAccentMaterial);
+            AddSceneryBox("Grandstand roof", roofCenter, rotation, new Vector3(rows * rowDepth * 1.4f, 0.28f * rowStepScale, standLength + 1.5f), grandstandRoofMaterial);
+            AddSceneryBox("Grandstand roof fascia", roofCenter - lateral * rows * rowDepth * 0.67f - Vector3.up * 0.5f * rowStepScale, rotation, new Vector3(0.22f, 0.9f * rowStepScale, standLength + 1.5f), sceneryAccentMaterial);
             for (int pylon = -1; pylon <= 1; pylon++)
             {
-                CreateVisualBox("Grandstand pylon", basePosition + lateral * rows * rowDepth * 1.04f + forward * pylon * standLength * 0.43f + Vector3.up * roofHeight * 0.5f, rotation, new Vector3(0.4f * rowStepScale, roofHeight, 0.4f * rowStepScale), metalMaterial);
+                AddSceneryBox("Grandstand pylon", basePosition + lateral * rows * rowDepth * 1.04f + forward * pylon * standLength * 0.43f + Vector3.up * roofHeight * 0.5f, rotation, new Vector3(0.4f * rowStepScale, roofHeight, 0.4f * rowStepScale), metalMaterial);
             }
 
             // Sponsor-neutral bunting flags strung along the roof fascia so the stand
@@ -13225,7 +13152,7 @@ namespace LocalFormulaRacing
             {
                 float t = (i - (buntingCount - 1) * 0.5f) / buntingCount;
                 Vector3 buntingPosition = roofCenter - lateral * rows * rowDepth * 0.68f - Vector3.up * 0.95f + forward * t * (standLength - 1f);
-                CreateVisualBox("Grandstand bunting flag", buntingPosition, rotation * Quaternion.Euler(0f, 0f, 18f), new Vector3(0.04f, 0.4f, 0.5f), buntingMaterials[i % buntingMaterials.Length]);
+                AddSceneryBox("Grandstand bunting flag", buntingPosition, rotation * Quaternion.Euler(0f, 0f, 18f), new Vector3(0.04f, 0.4f, 0.5f), buntingMaterials[i % buntingMaterials.Length]);
             }
         }
 
@@ -13283,19 +13210,19 @@ namespace LocalFormulaRacing
             for (int row = 0; row < 3; row++)
             {
                 Vector3 rowCenter = safePosition + Vector3.up * (0.35f + row * 0.55f) + lateral * row * 1.05f;
-                CreateVisualBox("Temporary bleacher tier", rowCenter, rotation, new Vector3(1f, 0.42f, 12f), fencePostMaterial);
-                CreateVisualBox("Temporary bleacher crowd block", rowCenter + Vector3.up * 0.38f, rotation, new Vector3(0.75f, 0.36f, 11.4f), row % 2 == 0 ? sceneryAccentMaterial : glassMaterial);
+                AddSceneryBox("Temporary bleacher tier", rowCenter, rotation, new Vector3(1f, 0.42f, 12f), fencePostMaterial);
+                AddSceneryBox("Temporary bleacher crowd block", rowCenter + Vector3.up * 0.38f, rotation, new Vector3(0.75f, 0.36f, 11.4f), row % 2 == 0 ? sceneryAccentMaterial : glassMaterial);
             }
 
             for (int leg = -1; leg <= 1; leg++)
             {
-                CreateVisualBox("Temporary bleacher scaffold leg", safePosition + Vector3.up * 1f + forward * leg * 5.6f, rotation, new Vector3(0.12f, 2f, 0.12f), metalMaterial);
+                AddSceneryBox("Temporary bleacher scaffold leg", safePosition + Vector3.up * 1f + forward * leg * 5.6f, rotation, new Vector3(0.12f, 2f, 0.12f), metalMaterial);
             }
 
-            CreateVisualBox("Temporary bleacher canopy", safePosition + Vector3.up * 2.3f + lateral * 1.6f, rotation, new Vector3(3.6f, 0.1f, 12.4f), bleacherCanvasMaterial);
+            AddSceneryBox("Temporary bleacher canopy", safePosition + Vector3.up * 2.3f + lateral * 1.6f, rotation, new Vector3(3.6f, 0.1f, 12.4f), bleacherCanvasMaterial);
             if (index % 3 == 0)
             {
-                CreateVisualBox("Temporary bleacher flag", safePosition + Vector3.up * 2.6f - lateral * 1.6f, rotation, new Vector3(0.05f, 0.5f, 0.34f), sceneryAccentMaterial);
+                AddSceneryBox("Temporary bleacher flag", safePosition + Vector3.up * 2.6f - lateral * 1.6f, rotation, new Vector3(0.05f, 0.5f, 0.34f), sceneryAccentMaterial);
             }
         }
 
@@ -13712,6 +13639,27 @@ namespace LocalFormulaRacing
             }
         }
 
+        F1Game.Art.TrackInstances scenery;
+
+        void AddSceneryBox(string label, Vector3 position, Quaternion rotation, Vector3 size, Material material)
+        {
+            if (!scenery || !SystemInfo.supportsInstancing || !material || !material.enableInstancing)
+            {
+                CreateVisualBox(label, position, rotation, size, material);
+                return;
+            }
+
+            // A compact bounds test replaces spawning an object to inspect its
+            // renderer, then immediately removing it in the clearance sweep.
+            var matrix = Matrix4x4.TRS(position, rotation, size);
+            var bounds = new Bounds(position, new Vector3(
+                Mathf.Abs(matrix.m00) + Mathf.Abs(matrix.m01) + Mathf.Abs(matrix.m02),
+                Mathf.Abs(matrix.m10) + Mathf.Abs(matrix.m11) + Mathf.Abs(matrix.m12),
+                Mathf.Abs(matrix.m20) + Mathf.Abs(matrix.m21) + Mathf.Abs(matrix.m22)));
+            if (!IsAllowedTrackSurfaceOrOverheadName(label.ToLowerInvariant()) && DecorativeBoundsTouchRoad(bounds)) return;
+            scenery.AddMesh(GetVisualBoxMesh(), material, matrix);
+        }
+
         GameObject CreateVisualBox(string objectName, Vector3 position, Quaternion rotation, Vector3 localScale, Material material)
         {
             GameObject box = new GameObject(objectName);
@@ -13785,7 +13733,7 @@ namespace LocalFormulaRacing
         void CreateTrafficCone(Vector3 basePosition, Quaternion rotation)
         {
             CreateVisualCone("Traffic cone", basePosition, rotation, new Vector3(0.42f, 0.55f, 0.42f), trafficConeMaterial);
-            CreateVisualBox("Traffic cone base plate", basePosition + Vector3.up * 0.02f, rotation, new Vector3(0.5f, 0.04f, 0.5f), lineMaterial);
+            AddSceneryBox("Traffic cone base plate", basePosition + Vector3.up * 0.02f, rotation, new Vector3(0.5f, 0.04f, 0.5f), lineMaterial);
         }
 
         // Collision/placement fix: this used to place every barrier/fence/wall
@@ -13861,7 +13809,7 @@ namespace LocalFormulaRacing
                     return false;
                 }
 
-                if (IsInsidePitDrivableSurface(samples[i]))
+                if (IsInsidePitDrivableSurface(progress))
                 {
                     return false;
                 }
@@ -14033,9 +13981,8 @@ namespace LocalFormulaRacing
         // marking the edge - only a wall sitting meaningfully INSIDE the drivable
         // width counts as an intrusion. The pit-exit merge path gets a much smaller
         // margin: nothing solid should ever legitimately sit in that span at all.
-        bool IsInsidePitDrivableSurface(Vector3 worldPoint)
+        bool IsInsidePitDrivableSurface(TrackProgress progress)
         {
-            TrackProgress progress = Runtime.GetProgress(worldPoint);
             float normalized = progress.normalized;
             float lateral = progress.lateralDistance;
 
@@ -14111,68 +14058,54 @@ namespace LocalFormulaRacing
         // exemption as the main test so genuine flyover decks stay buildable.
         // Build-time only; the cache is invalidated with the rest of the track
         // state in ClearChildren.
-        List<Vector4> corridorScanPoints;
+        // A footprint sample only needs road sections within one road width.
+        // Keep both decks in each XZ cell and test their heights separately.
+        const float CorridorCell = 32f;
+        Dictionary<Vector2Int, List<(Vector4 pos, float width)>> corridorCells;
+        float maxCorridorWidth;
+
+        static Vector2Int CorridorKey(Vector3 point)
+        {
+            return new Vector2Int(Mathf.FloorToInt(point.x / CorridorCell), Mathf.FloorToInt(point.z / CorridorCell));
+        }
 
         void EnsureCorridorScanPoints()
         {
-            if (corridorScanPoints != null || Runtime == null || Runtime.length <= 1f)
+            if (corridorCells != null) return;
+            corridorCells = new Dictionary<Vector2Int, List<(Vector4 pos, float width)>>();
+            maxCorridorWidth = 0;
+            for (float d = 0; d < Runtime.length; d += 5)
             {
-                return;
-            }
-
-            corridorScanPoints = new List<Vector4>();
-            const float step = 5f;
-            for (float d = 0f; d < Runtime.length; d += step)
-            {
-                Vector3 point;
-                Vector3 forward;
-                Vector3 right;
-                Runtime.SampleAtDistance(d, out point, out forward, out right);
-                corridorScanPoints.Add(new Vector4(point.x, point.y, point.z, d));
+                Runtime.SampleAtDistance(d, out Vector3 point, out _, out _);
+                var key = CorridorKey(point);
+                if (!corridorCells.TryGetValue(key, out var bucket))
+                    corridorCells[key] = bucket = new List<(Vector4 pos, float width)>();
+                float width = Runtime.HalfWidthAt(d);
+                maxCorridorWidth = Mathf.Max(maxCorridorWidth, width);
+                bucket.Add((new Vector4(point.x, point.y, point.z, d), width));
             }
         }
 
         bool IntrudesRemoteCorridor(Vector3 sample, float resolvedDistance, float clearance)
         {
             EnsureCorridorScanPoints();
-            if (corridorScanPoints == null)
+            float extra = Mathf.Max(0, clearance - .2f);
+            Vector3 radius = Vector3.one * (maxCorridorWidth + extra);
+            var lo = CorridorKey(sample - radius);
+            var hi = CorridorKey(sample + radius);
+            for (int x = lo.x; x <= hi.x; x++)
+            for (int z = lo.y; z <= hi.y; z++)
             {
-                return false;
+                if (!corridorCells.TryGetValue(new Vector2Int(x, z), out var bucket)) continue;
+                foreach (var entry in bucket)
+                {
+                    Vector4 p = entry.pos;
+                    float delta = Mathf.Abs(p.w - resolvedDistance);
+                    if (Mathf.Min(delta, Runtime.length - delta) < 250f || Mathf.Abs(p.y - sample.y) > 1.8f) continue;
+                    float dx = p.x - sample.x, dz = p.z - sample.z, r = entry.width + extra;
+                    if (dx * dx + dz * dz < r * r) return true;
+                }
             }
-
-            float lapLength = Runtime.length;
-            // Slightly relaxed bound (-0.2m) versus the nearest-leg test: the
-            // scan measures distance to discrete 5m-spaced points, which can
-            // only ever OVERestimate the true lateral distance - without the
-            // margin a legitimately flush wall exactly at its own bound could
-            // be rejected against a neighbouring section it actually clears.
-            float boundClearance = Mathf.Max(0f, clearance - 0.2f);
-            for (int i = 0; i < corridorScanPoints.Count; i++)
-            {
-                Vector4 p = corridorScanPoints[i];
-                float along = Mathf.Abs(p.w - resolvedDistance);
-                along = Mathf.Min(along, lapLength - along);
-                if (along < 250f)
-                {
-                    continue; // own neighbourhood - already covered by GetProgress
-                }
-
-                float dx = sample.x - p.x;
-                float dz = sample.z - p.z;
-                float bound = Runtime.HalfWidthAt(p.w) + boundClearance;
-                if (dx * dx + dz * dz >= bound * bound)
-                {
-                    continue;
-                }
-
-                if (Mathf.Abs(sample.y - p.y) > 1.8f)
-                {
-                    continue; // genuine flyover deck above/below - no conflict
-                }
-
-                return true;
-            }
-
             return false;
         }
 
@@ -14214,7 +14147,7 @@ namespace LocalFormulaRacing
                     return false;
                 }
 
-                if (IsInsidePitDrivableSurface(samples[i]))
+                if (IsInsidePitDrivableSurface(progress))
                 {
                     return false;
                 }
@@ -14344,8 +14277,8 @@ namespace LocalFormulaRacing
             ValidateElevatedProtection(report);
             ValidateBarrierCoverage(report);
             ValidatePitCorridorSealed(report);
-            DiagnoseFinalCornerBarriers(report);
-            DiagnoseRoadSurface();
+            if (fullDiagnostics) DiagnoseFinalCornerBarriers(report);
+            if (fullDiagnostics) DiagnoseRoadSurface();
             Debug.Log(report.Summary());
         }
 
@@ -14734,39 +14667,26 @@ namespace LocalFormulaRacing
                     continue;
                 }
 
-                if (DecorativeRendererTouchesRacingSurface(renderer))
+                if (DecorativeBoundsTouchRoad(renderer.bounds))
                 {
-                    GameLog.Warn("[TrackValidation] Removed decorative object " + renderer.gameObject.name + " because it intersected the racing surface.");
+                    if (fullDiagnostics) GameLog.Warn("[TrackValidation] Removed decorative object " + renderer.gameObject.name + " because it intersected the racing surface.");
                     renderer.gameObject.SetActive(false);
                     Destroy(renderer.gameObject);
                 }
             }
         }
 
-        bool DecorativeRendererTouchesRacingSurface(Renderer renderer)
+        bool DecorativeBoundsTouchRoad(Bounds bounds)
         {
-            Bounds bounds = renderer.bounds;
             Vector3 extents = bounds.extents;
-            Vector3[] samples =
+            var center = Runtime.GetProgress(bounds.center);
+            float reach = extents.magnitude + Mathf.Max(Runtime.roadHalfWidth * 2f, 35f);
+            if ((center.nearestPoint - bounds.center).sqrMagnitude > reach * reach * 12.25f) return false;
+            for (int sample = 0; sample < 9; sample++)
             {
-                bounds.center,
-                bounds.center + new Vector3(extents.x, 0f, 0f),
-                bounds.center - new Vector3(extents.x, 0f, 0f),
-                bounds.center + new Vector3(0f, 0f, extents.z),
-                bounds.center - new Vector3(0f, 0f, extents.z),
-                bounds.center + new Vector3(extents.x, 0f, extents.z),
-                bounds.center + new Vector3(extents.x, 0f, -extents.z),
-                bounds.center + new Vector3(-extents.x, 0f, extents.z),
-                bounds.center + new Vector3(-extents.x, 0f, -extents.z)
-            };
-
-            for (int sample = 0; sample < samples.Length; sample++)
-            {
-                TrackProgress progress = Runtime.GetProgress(samples[sample]);
-                // Uses the widened per-distance half-width as a general safety net: any
-                // decorative object that ends up sitting on the now-wider hairpin tarmac
-                // gets caught here even if its own placement code wasn't individually
-                // updated to account for the widening.
+                int dx = sample % 3 - 1, dz = sample / 3 - 1;
+                TrackProgress progress = sample == 4 ? center :
+                    Runtime.GetProgress(bounds.center + new Vector3(dx * extents.x, 0, dz * extents.z));
                 bool nearRoad = Mathf.Abs(progress.lateralDistance) < Runtime.HalfWidthAt(progress.distance) + 0.55f;
                 bool nearRoadHeight = bounds.min.y < progress.nearestPoint.y + 2.2f && bounds.max.y > progress.nearestPoint.y - 0.4f;
                 if (nearRoad && nearRoadHeight)
@@ -14784,6 +14704,7 @@ namespace LocalFormulaRacing
             return objectName == groundName ||
                    objectName.Contains("terrain base") ||
                    objectName.Contains("procedural road") ||
+                   objectName.StartsWith("runoff verge ") ||
                    objectName.Contains("asphalt") ||
                    objectName.Contains("pit lane") ||
                    objectName.Contains("pit entry") ||
@@ -14845,24 +14766,10 @@ namespace LocalFormulaRacing
                 return visualBoxMesh;
             }
 
-            visualBoxMesh = new Mesh();
-            visualBoxMesh.name = "Runtime visual-only box";
-            visualBoxMesh.vertices = new[]
-            {
-                new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f),
-                new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f)
-            };
-            visualBoxMesh.triangles = new[]
-            {
-                0, 2, 1, 0, 3, 2,
-                4, 5, 6, 4, 6, 7,
-                0, 4, 7, 0, 7, 3,
-                1, 2, 6, 1, 6, 5,
-                3, 7, 6, 3, 6, 2,
-                0, 1, 5, 0, 5, 4
-            };
-            visualBoxMesh.RecalculateNormals();
-            visualBoxMesh.RecalculateBounds();
+            var source = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            visualBoxMesh = source.GetComponent<MeshFilter>().sharedMesh;
+            source.SetActive(false);
+            Destroy(source);
             return visualBoxMesh;
         }
 
@@ -14889,7 +14796,7 @@ namespace LocalFormulaRacing
                 Destroy(transform.GetChild(i).gameObject);
             }
             solidObstacles.Clear();
-            corridorScanPoints = null;
+            corridorCells = null;
             grandstandSpans.Clear();
             marshalFlagBoardRenderers.Clear();
             raceControlBoardRenderer = null;
