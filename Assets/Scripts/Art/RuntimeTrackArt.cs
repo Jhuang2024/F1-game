@@ -12,10 +12,9 @@ namespace F1Game.Art
     /// built from). Called once from <c>TrackManager.Build</c> after the gameplay
     /// track is complete.
     ///
-    /// It applies the runtime asphalt material to the road, a restrained lighting
-    /// nudge, and then spawns the trackside modules — built in code by
-    /// <see cref="ProceduralKit"/> (no glTFast, no async, no file IO, so it always
-    /// renders) — along the centreline: barriers, tyre stacks, catch fencing,
+    /// It applies the runtime asphalt material to the road, adjusts lighting
+    /// and spawns the trackside modules built by <see cref="ProceduralKit"/>
+    /// along the centreline, including barriers, tyre stacks, catch fencing,
     /// kerbs, braking boards, gantry, marshal posts, camera/light towers,
     /// grandstands, pit garages and scattered props. Everything is visual only
     /// (no colliders added), lives under one "Track Art (runtime)" root, and is

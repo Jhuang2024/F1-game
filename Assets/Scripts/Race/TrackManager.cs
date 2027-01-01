@@ -2594,14 +2594,8 @@ namespace LocalFormulaRacing
             ValidatePitLaneSurfaceCoverage();
             BuildBoundaryDebugOverlay();
 
-            // Additive, visual-only art: streams the committed GLB kit (via glTFast
-            // from StreamingAssets) and dresses the circuit from its authored
-            // definition, after every gameplay pass and validation above. Applies
-            // the runtime asphalt material to the road, spawns barriers/kerbs/
-            // fencing/gantries/towers/grandstands/props, disables all dressing
-            // colliders (presentation only), and rebuilds safely on reload. No
-            // editor assets, no catalog, no menu commands. Internally guarded so it
-            // can never break the race.
+            // Apply the two runtime PBR surfaces and place procedural scenery.
+            // The optional editor GLB kit is independent of race startup.
             F1Game.Art.RuntimeTrackArt.Activate(
                 transform, Runtime, activeTrackDefinition,
                 Runtime != null ? Runtime.trackId : trackId, nightTrack);

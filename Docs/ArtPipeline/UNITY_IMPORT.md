@@ -2,10 +2,7 @@
 
 ## glTFast
 
-`com.unity.cloud.gltfast` 6.0.1 is added to `Packages/manifest.json`. It
-registers a ScriptedImporter, so every `.glb` under `Assets/Art/` is imported as
-a `GameObject` automatically. Package Manager may offer a newer 6.x compatible
-with 2022.3 — accept it; the importer below is version-agnostic.
+For optional prefab authoring, run `python3 Tools/ArtPipeline/stage_kit.py` from the repository root. It copies the kit from `Tools/ArtPipeline/Source` and the six runtime maps into `Assets/Art`, preserving existing work. Install `com.unity.cloud.gltfast` 6.0.1 locally in Package Manager to import the GLBs as GameObjects. Normal race startup uses procedural track dressing and does not need this package.
 
 ## KitAssetImporter (`Assets/Game/Code/Editor/ArtPipeline/`)
 

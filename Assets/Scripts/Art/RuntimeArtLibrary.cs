@@ -5,7 +5,7 @@ namespace F1Game.Art
 {
     /// <summary>
     /// Stable, explicit runtime paths to the committed art assets under
-    /// StreamingAssets/Art (mirrored from Assets/Art). No AssetDatabase, no
+    /// StreamingAssets/Art. No AssetDatabase, no
     /// editor code, no recursive filesystem scans — every path is a constant
     /// composed from <see cref="Application.streamingAssetsPath"/> so it resolves
     /// identically in a standalone build.
@@ -14,19 +14,13 @@ namespace F1Game.Art
     {
         public static string Root => Path.Combine(Application.streamingAssetsPath, "Art");
 
-        /// <summary>Absolute path to a GLB given its "category/Name.glb" relative key.</summary>
-        public static string Glb(string relativeKey)
-        {
-            return Path.Combine(Root, relativeKey.Replace('/', Path.DirectorySeparatorChar));
-        }
-
         /// <summary>Absolute path to a generated surface texture map.</summary>
         public static string SurfaceMap(string surface, string map)
         {
             return Path.Combine(Root, "Materials", surface, surface + "_" + map + ".png");
         }
 
-        // ---- Modules (relative keys) ---------------------------------------
+        // ---- Module identifiers for procedural templates ---------------------------------------
         public const string ConcreteBarrier = "Track/Barriers/Barrier_Concrete_3m.glb";
         public const string Armco = "Track/Barriers/Barrier_Armco_4m.glb";
         public const string TecproBarrier = "Track/Barriers/Barrier_Tecpro_1m.glb";
@@ -72,11 +66,5 @@ namespace F1Game.Art
         public const string SurfMetalPainted = "metal_painted";
         public const string SurfMetalGalv = "metal_galvanised";
         public const string SurfCurbPaint = "curb_paint";
-
-        /// <summary>True when the art payload is present in this build.</summary>
-        public static bool Available()
-        {
-            return Directory.Exists(Root) && File.Exists(Glb(Armco));
-        }
     }
 }

@@ -36,7 +36,7 @@ brew install --cask blender@lts   # or: brew install --cask blender
 
 ## Unity MCP (CoplayDev)
 
-Added to `Packages/manifest.json`:
+Optional for editor automation. Only add this entry to a local `Packages/manifest.json` when using Unity MCP.
 `"com.coplaydev.unity-mcp": "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#main"`.
 In the editor: **Window → MCP for Unity → Configure All Detected Clients**
 (prefer project scope). If Unity can't find `claude`, run `which claude` and

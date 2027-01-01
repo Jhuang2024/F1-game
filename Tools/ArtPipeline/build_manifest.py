@@ -115,6 +115,9 @@ def gen_texture_records():
 
 
 def main():
+    # This is an authoring command. Restore any inputs absent on a lean checkout.
+    from stage_kit import stage
+    stage()
     build_report = load_build_report()
     glbs = gen_glb_records(build_report)
     texs = gen_texture_records()

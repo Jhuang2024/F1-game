@@ -28,6 +28,8 @@ Key docs: `Docs/BASELINE_AUDIT.md`, `Docs/REFACTOR_MAP.md`, `Docs/MILESTONE_REPO
 
 ## Open And Run On macOS
 
+Normal play uses only Unity packages. The optional [art import workflow](Docs/ArtPipeline/UNITY_IMPORT.md) keeps the full authoring kit outside Unity until needed. The game reads six asphalt and guardrail maps from `Assets/StreamingAssets/Art`.
+
 1. Open Unity Hub.
 2. Add this folder as a project: `/Users/jerryhuang/Documents/F1 game`.
 3. Open with Unity 2022.3 LTS or a newer compatible Unity 3D editor.

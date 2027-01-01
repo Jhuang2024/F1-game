@@ -16,7 +16,7 @@ or tuning.
 | Unity import | `Assets/Game/Code/Editor/ArtPipeline/KitAssetImporter.cs` | C# written (static-only; run in Unity on dev machine) |
 | URP materials | `UrpMaterialBuilder.cs` | C# written (static-only) |
 | Track dressing | `Assets/Game/Code/Track/Dressing/` | C# written (static-only) |
-| MCP servers | `.mcp.json` (Blender), `Packages/manifest.json` (Unity MCP) | Configured |
+| MCP servers | `.mcp.json` (Blender) | Unity MCP is an optional local installation |
 
 ## Read next
 
@@ -49,8 +49,7 @@ python Tools/ContentValidation/validate_content.py              # repo-wide, mus
 The cloud container has no Unity editor, so these could not be executed here.
 On macOS with Unity 2022.3.62f1:
 
-1. Open the project; let Package Manager resolve `com.unity.cloud.gltfast` and
-   `com.coplaydev.unity-mcp`; confirm the console compiles clean.
+1. For editor art integration only, run `python3 Tools/ArtPipeline/stage_kit.py` and install `com.unity.cloud.gltfast` 6.0.1 locally. Normal play needs neither step.
 2. `F1 Game → Art → Import Kit GLBs → Prefabs` (builds LODGroup + collider +
    `SourceAssetMetadata` per module).
 3. `F1 Game → Art → Build URP Materials From Generated Textures`.
